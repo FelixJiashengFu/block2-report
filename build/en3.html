@@ -1,0 +1,208 @@
+<section class="band" id="arch">
+<div class="wrap">
+<h2>Architecture: one templated C++ core with three Python layers on top</h2>
+<p class="narrow">According to the 2023 software paper<sup><a href="#s3">3</a></sup>, block2's core is a header-only C++11 library that uses template parameters to distinguish symmetry types and floating-point types; the Python bindings use pybind11. Below is a layer diagram I drew from the source.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1000 430" style="min-width:680px" role="img" aria-label="block2 layered architecture: users call the Python driver DMRGDriver or the command-line block2main; both enter, via pybind11, a C++ template core instantiated per symmetry, which sits on BLAS/MKL, OpenMP and MPI.">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<g font-family="Literata, serif" font-size="14" fill="currentColor">
+<g stroke="currentColor" stroke-width="1.3" fill="none">
+<rect x="20" y="20" width="300" height="74" rx="8"/><rect x="350" y="20" width="300" height="74" rx="8"/><rect x="680" y="20" width="300" height="74" rx="8"/>
+<rect x="20" y="130" width="630" height="64" rx="8" stroke="var(--red)" stroke-width="2"/>
+<rect x="680" y="130" width="300" height="64" rx="8"/>
+<rect x="20" y="230" width="960" height="96" rx="8" stroke="var(--blue)" stroke-width="2"/>
+<rect x="20" y="360" width="960" height="52" rx="8"/>
+</g>
+<text x="170" y="48" text-anchor="middle" font-weight="600">Python driver DMRGDriver</text>
+<text x="170" y="72" text-anchor="middle" font-size="12.5">pyblock2/driver/core.py, ~10k lines</text>
+<text x="500" y="48" text-anchor="middle" font-weight="600">Command line block2main</text>
+<text x="500" y="72" text-anchor="middle" font-size="12.5">reads StackBlock-style dmrg.conf</text>
+<text x="830" y="48" text-anchor="middle" font-weight="600">External programs</text>
+<text x="830" y="72" text-anchor="middle" font-size="12.5">PySCF · OpenMolcas · Forte · libDMET · Qiskit</text>
+<text x="335" y="158" text-anchor="middle" font-weight="600" fill="var(--red)">pybind11 bindings: block2.su2 / sz / sgf / sany … (src/pybind)</text>
+<text x="335" y="180" text-anchor="middle" font-size="12.5">almost every C++ class is exposed; you can bypass the driver and write low-level code</text>
+<text x="830" y="158" text-anchor="middle" font-weight="600">C++ executable / libblock2.so</text>
+<text x="830" y="180" text-anchor="middle" font-size="12.5">for very large distributed runs, no Python overhead</text>
+<text x="500" y="256" text-anchor="middle" font-weight="600" fill="var(--blue)">C++ template core (header-only)</text>
+<text x="160" y="284" text-anchor="middle" font-size="12.5">core/: block-sparse matrices,</text><text x="160" y="302" text-anchor="middle" font-size="12.5">symmetry, CG, tensor ops, parallel rules</text>
+<text x="400" y="284" text-anchor="middle" font-size="12.5">dmrg/: MPS, MPO, QC Hamiltonian,</text><text x="400" y="302" text-anchor="middle" font-size="12.5">sweeps, time evolution, NPDM, ordering</text>
+<text x="640" y="284" text-anchor="middle" font-size="12.5">big_site/ · ic/ · sp_dmrg/: large-site</text><text x="640" y="302" text-anchor="middle" font-size="12.5">MRCI/MRPT, Wick algebra, stochastic PT</text>
+<text x="865" y="284" text-anchor="middle" font-size="12.5">instantiation/: compiled separately</text><text x="865" y="302" text-anchor="middle" font-size="12.5">for SU2, SZ, SGF, SAny, complex, single</text>
+<text x="500" y="392" text-anchor="middle">BLAS/LAPACK (MKL, OpenBLAS or BLIS) · OpenMP shared memory · optional MPI distributed</text>
+</g>
+<g stroke="currentColor" stroke-width="1.3" color="currentColor">
+<line x1="170" y1="94" x2="170" y2="128" marker-end="url(#a2)"/><line x1="500" y1="94" x2="500" y2="128" marker-end="url(#a2)"/>
+<line x1="830" y1="94" x2="830" y2="128" marker-end="url(#a2)"/><line x1="680" y1="56" x2="652" y2="56" marker-end="url(#a2)"/>
+<line x1="335" y1="194" x2="335" y2="228" marker-end="url(#a2)"/><line x1="830" y1="194" x2="830" y2="228" marker-end="url(#a2)"/>
+<line x1="500" y1="326" x2="500" y2="358" marker-end="url(#a2)"/>
+</g>
+</svg>
+</div>
+<figcaption>The Python driver and the command line share one C++ core; external programs connect mainly through FCIDUMP integral files or the PySCF interface.</figcaption>
+</figure>
+
+<div class="cols">
+<div>
+<h3>Source tree at a glance</h3>
+<div class="tw"><table class="stack">
+<thead><tr><th>Directory</th><th>Contents</th></tr></thead>
+<tbody>
+<tr><td><code>src/core</code></td><td>about 45 headers: <code>sparse_matrix</code>, <code>symmetry</code>, <code>clebsch_gordan</code>, <code>parallel_mpi</code>, <code>fp_codec</code> (disk compression) and more</td></tr>
+<tr><td><code>src/dmrg</code></td><td><code>qc_mpo</code>, <code>general_mpo</code>, <code>sweep_algorithm</code>, <code>sweep_algorithm_td</code>, <code>orbital_ordering</code>, <code>general_npdm</code></td></tr>
+<tr><td><code>src/big_site</code></td><td>large sites (CSF/DRT) for MRCI and MRPT<sup><a href="#s5">5</a></sup></td></tr>
+<tr><td><code>src/ic</code></td><td>GUGA DRT, symbolic Wick-theorem algebra</td></tr>
+<tr><td><code>pyblock2/driver</code></td><td><code>core.py</code> (DMRGDriver), <code>parser.py</code>, <code>block2main</code>, genetic-algorithm ordering <code>gaopt</code></td></tr>
+<tr><td><code>pyblock2/icmr</code></td><td>internally contracted NEVPT2, MRCISD, MRREPT2</td></tr>
+<tr><td><code>pyblock2/cc</code></td><td>small CC implementations such as RCCSD/UCCSD/GCCSD(T), used for externally corrected CC</td></tr>
+<tr><td><code>pyblock2/main_test</code></td><td>50 block2main inputs with checking scripts, good learning material</td></tr>
+</tbody></table></div>
+</div>
+<div>
+<h3>Code size and activity</h3>
+<ul>
+<li>The 2023 paper says about 200,000 lines developed over more than three years<sup><a href="#s3">3</a></sup>; I count 973 C++ source files with about 145k lines and about 38k lines of Python in <code>pyblock2</code> in the current repository.</li>
+<li>From your screenshot: 1706 commits, 104 tags, 136 stars, 40 forks. There have been 53 commits since the start of 2026; the latest, on December 3, fixed GitHub Actions; in November an outside contributor had two complex-number fix PRs merged.</li>
+<li>Main authors: Huanchen Zhai (DMRG and parallelization), Henrik Larsson (MRCI/MRPT, large sites), Seunghoon Lee (stochastic perturbative DMRG), Zhi-Hao Cui (user interface), from Garnet Chan's group at Caltech and the Flatiron Institute<sup><a href="#s1">1</a></sup>.</li>
+<li>License: the repository carries both GPL-3.0 and LGPL-3.0 texts; the "LGPLv3" commit of November 10, 2026 changed the source headers to LGPL v3 or later. That is my reading of the headers, not legal advice.</li>
+<li>Predecessor: StackBlock. The low-level structure was completely rewritten, but the input format is compatible with StackBlock 1.5<sup><a href="#s1">1</a></sup>.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band blue" id="symm">
+<div class="wrap">
+<h2>Symmetry modes: the right choice is worth several times in speed</h2>
+<p class="narrow">Symmetry makes matrices block-sparse, so computation is spent only on allowed quantum-number blocks. <code>SymmetryTypes</code> is the first parameter to choose in the driver (defined from line 25 of <code>pyblock2/driver/core.py</code>).</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>Mode</th><th>Conserved</th><th>Orbitals</th><th>When to use</th></tr></thead>
+<tbody>
+<tr><td><code>SU2</code></td><td>particle number U(1) × total spin SU(2) × Abelian point group</td><td>RHF spatial orbitals</td><td>default choice, fastest; an MPS is a pure spin state<sup><a href="#s9">9</a></sup></td></tr>
+<tr><td><code>SZ</code></td><td>U(1) × U(1)[S<sub>z</sub>] × point group</td><td>RHF or UHF</td><td>UHF orbitals, or when you need orbital entropies and mutual information</td></tr>
+<tr><td><code>SGF</code></td><td>particle number only</td><td>spin orbitals (GHF)</td><td>spin-mixed cases, such as one-step spin-orbit coupling<sup><a href="#s6">6</a></sup></td></tr>
+<tr><td><code>SGFCPX</code></td><td>same, complex</td><td>four-component Dirac-HF</td><td>relativistic DMRG (Dirac-Coulomb-Breit)</td></tr>
+<tr><td><code>SGB</code></td><td>boson number</td><td>spins / qubits</td><td>spin models after Jordan-Wigner, Heisenberg chains</td></tr>
+<tr><td><code>SAny…</code></td><td>any combination, e.g. <code>SAnySU2LZ</code></td><td>linear molecules</td><td>adds L<sub>z</sub> symmetry; SO(4) and PHSU2 for the Hubbard model</td></tr>
+<tr><td><code>| CPX</code>, <code>| SP</code></td><td>modifier flags</td><td>—</td><td>complex numbers, single precision; combine with any mode above using <code>|</code></td></tr>
+</tbody></table></div>
+<p class="sub">Fig. 1 of the 2023 paper compares the time per sweep in SU2 and SZ modes for a (36o,48e) iron-sulfur dimer; at the same M, SU2 is both faster and more accurate<sup><a href="#s3">3</a></sup>. In my Hubbard example, SU2 took 0.2 s and SZ 0.6 s.</p>
+</div>
+</section>
+
+<section class="band" id="mpo">
+<div class="wrap cols">
+<div>
+<h2>MPO construction: block2's core strength</h2>
+<p>The same Hamiltonian can be written as many different MPOs; the smaller and sparser the bond dimension, the faster and leaner DMRG runs. block2 offers four construction methods<sup><a href="#s1">1</a>,<a href="#s3">3</a></sup>:</p>
+<ul>
+<li><b>Symbolic:</b> optimized for quantum chemistry. MPO matrix products are interpreted as formulas that reproduce traditional DMRG's NC/CN partition and "switch at the middle" scheme, then simplified using the permutation and transpose symmetries of operators. The paper says it is more memory efficient than MPOs built by other approaches.</li>
+<li><b>Bipartite:</b> the graph-theory method of Ren et al.<sup><a href="#s11">11</a></sup>, giving an exact MPO with the sparsest representation; for ab initio Hamiltonians it reaches the optimal bond dimension.</li>
+<li><b>SVD:</b> SVD per symmetry block, allowing lossy compression of the MPO bond dimension. The paper shows the effect on a (760o,113e) FeMoco model.</li>
+<li><b>Rank-revealing QR (RRQR):</b> added in March 2026 (commit "rrqr mpo build").</li>
+</ul>
+</div>
+<div>
+<h3>Custom Hamiltonians: one line per interaction</h3>
+<p>General MPO construction lets you describe operators as strings: <code>c/d</code> create/annihilate an α electron, <code>C/D</code> a β electron; in SU2 mode they are written with spin coupling, for example <code>(C+D)0</code> is a hopping term coupled to total spin 0. Here is the 1D Hubbard model I actually ran (SZ mode):</p>
+<div class="cb"><pre><code>b = driver.expr_builder()
+pairs  = np.array([[[i, i+1], [i+1, i]] for i in range(L-1)]).flatten()
+onsite = np.array([[i]*4 for i in range(L)]).flatten()
+b.add_term("cd", pairs, -t)      # alpha hopping
+b.add_term("CD", pairs, -t)      # beta hopping
+b.add_term("cdCD", onsite, U)    # on-site repulsion U n_up n_dn
+mpo = driver.get_mpo(b.finalize(), iprint=0)</code></pre></div>
+<p>The same interface handles Bose-Hubbard, Hubbard-Holstein (electron-phonon), SU(3) Heisenberg and t-J models, even vibrational Hamiltonians and partial differential equations (quantized tensor trains, QTT)<sup><a href="#s2">2</a></sup>.</p>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="par">
+<div class="wrap">
+<h2>Parallelism: five stacked levels, still about 76% efficient at 2800 cores</h2>
+<div class="cols">
+<div>
+<p>The 2021 paper<sup><a href="#s4">4</a></sup> rewrites traditional distributed DMRG as a "sum of sub-Hamiltonians" \(\hat H=\sum_{p}\hat H^{(p)}\): each process handles its own share, and renormalized operators no longer need to be accumulated and communicated between processes. Communication per sweep drops from \(O(16M^2K^2\log P)\) to \(O(16M^2K\log P)\), at the price of slightly more computation and storage.</p>
+<h3>Five levels of parallelism</h3>
+<ol class="steps">
+<li><b>Over sites P<sub>site</sub>:</b> Stoudenmire-White real-space parallelism<sup><a href="#s12">12</a></sup>; several canonical centres sweep at once, and connection sites move dynamically for load balancing.</li>
+<li><b>Over sub-Hamiltonians P<sub>hamil</sub>:</b> integrals distributed by orbital pair, MPI.</li>
+<li><b>Over operators T<sub>op</sub>:</b> NC/CN operator terms split over threads, then reduced.</li>
+<li><b>Over symmetry sectors:</b> block-sparse GEMMs split into independent dense GEMMs, merged with the previous level into one thread level.</li>
+<li><b>Within dense matrices T<sub>dense</sub>:</b> MKL threading; the paper found this level actually 60–70% slower and recommends 1.</li>
+</ol>
+</div>
+<div>
+<h3>Benzene (108o, 30e), M = 6000, wall time per sweep</h3>
+<div class="bars" id="scal"></div>
+<p class="sub">Data from Table II of the paper<sup><a href="#s4">4</a></sup>, Caltech cluster with Intel Cascade Lake 8276. From 448 to 2800 cores the ideal speedup is 6.25×; measured is 4.78×, about 76% efficiency by my arithmetic; the paper calls it "nearly ideal". At similar core counts, FeMoco (76o,113e) is about 10× slower per sweep than benzene because it is more strongly correlated: truncation error 7×10⁻⁴ versus 1×10⁻⁵. Benzene's correlation energy at M=6000 is −859.1 mEh, matching the literature value of −859.2 mEh.</p>
+<h3>Disk and memory engineering</h3>
+<ul>
+<li>Stack memory allocation; <code>stack_mem</code> defaults to 1 GB, and medium-size runs need 10–30 GB<sup><a href="#s2">2</a></sup>.</li>
+<li>Floating-point compression when writing to disk (absolute error 10⁻¹⁴) cut benzene's storage by about 40%<sup><a href="#s4">4</a></sup>.</li>
+<li>Integrals can be replicated, stored per node only as needed, compressed for localized orbitals, or kept on disk as MPO tensors loaded on demand<sup><a href="#s3">3</a></sup>.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="feat">
+<div class="wrap">
+<h2>Features: from ground-state energies to finite-temperature Green's functions</h2>
+<p class="narrow">The feature lists of the README and the 2023 paper, grouped by purpose<sup><a href="#s1">1</a>,<a href="#s3">3</a></sup>. Blue tags are the ones I actually ran in this study.</p>
+<div class="cols3">
+<div>
+<h3>Static electronic structure</h3>
+<p><span class="tag" style="background:var(--blue);color:#fff">ground-state DMRG</span><span class="tag" style="background:var(--blue);color:#fff">state-averaged excited states</span><span class="tag">state-specific excited states / projection</span><span class="tag">Harmonic Davidson</span><span class="tag" style="background:var(--blue);color:#fff">1/2-PDM</span><span class="tag">3–6 PDM, transition PDM</span><span class="tag" style="background:var(--blue);color:#fff">orbital entropy</span><span class="tag">spin-projected MPS</span><span class="tag">CSF/determinant extraction</span></p>
+<h3>Orbitals and active spaces</h3>
+<p><span class="tag" style="background:var(--blue);color:#fff">DMRG-CASCI</span><span class="tag" style="background:var(--blue);color:#fff">DMRG-CASSCF</span><span class="tag">CASSCF analytic gradients and geometry optimization (RHF)</span><span class="tag" style="background:var(--blue);color:#fff">Fiedler ordering</span><span class="tag">genetic-algorithm ordering</span><span class="tag">orbital-rotation MPS transform</span></p>
+</div>
+<div>
+<h3>Dynamic correlation</h3>
+<p><span class="tag">DMRG-sc-NEVPT2</span><span class="tag">MPS-compressed NEVPT2</span><span class="tag">DMRG-CASPT2 / cu-CASPT2 (OpenMolcas)</span><span class="tag">DMRG-MRDSRG (Forte)</span><span class="tag">arbitrary-order MRCI</span><span class="tag">MR-AQCC / ACPF</span><span class="tag">NEVPT3, REPT, MR-LCC</span><span class="tag">stochastic perturbative DMRG</span><span class="tag">externally corrected CCSD</span></p>
+<h3>Relativistic</h3>
+<p><span class="tag">one-step SOC</span><span class="tag">two-step SOC (state interaction)</span><span class="tag">Dirac-Coulomb-Breit complex DMRG</span></p>
+</div>
+<div>
+<h3>Dynamics and temperature</h3>
+<p><span class="tag">real/imaginary time evolution (TST, TDVP)</span><span class="tag">non-Hermitian Hamiltonians</span><span class="tag">DDMRG++ Green's functions</span><span class="tag">Chebyshev DMRG</span><span class="tag">finite temperature (ancilla)</span><span class="tag">low temperature (partition function)</span><span class="tag">linear response / Hylleraas functional</span></p>
+<h3>Models and more</h3>
+<p><span class="tag" style="background:var(--blue);color:#fff">Hubbard</span><span class="tag" style="background:var(--blue);color:#fff">Heisenberg</span><span class="tag">t-J, Bose-Hubbard, Holstein</span><span class="tag">vibrational Hamiltonians</span><span class="tag">QTT for PDEs</span><span class="tag">K-point translational symmetry</span><span class="tag">transcorrelated Hamiltonians</span></p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="install">
+<div class="wrap cols">
+<div>
+<h2>Installation: one pip command</h2>
+<div class="cb"><pre><code># OpenMP only (recommended to start)
+pip install block2 pyscf
+
+# for MPI, install this one instead, never both
+pip install block2-mpi   # block2-mpi >= 0.5.3 needs OpenMPI 5.0.x</code></pre></div>
+<p>Prebuilt wheels cover Python 3.8–3.13 on macOS (x86 and arm64, no MPI), Linux and Windows (x86, no MPI)<sup><a href="#s1">1</a></sup>. The latest release on PyPI is 0.5.4 (September 2026)<sup><a href="#s19">19</a></sup>; development versions need <code>--extra-index-url=https://block-hczhai.github.io/block2-preview/pypi/</code>.</p>
+<p>My test environment: Linux x86_64, 4 cores, 15 GB RAM, Python 3.13, <code>block2 0.5.4</code> and <code>pyscf 2.15.1</code> (numpy 2.5.5); pip installed on the first try.</p>
+<p class="sub">On an Apple Silicon Mac, plain pip works. To build from source, see the Manual Installation section of the docs; CMake options such as <code>-DUSE_SANY=ON</code>, <code>-DUSE_COMPLEX=ON</code> and <code>-DMPI=ON</code> decide which symmetries and features are compiled.</p>
+</div>
+<div>
+<h3>Two ways to use it</h3>
+<p><b>Command line</b>, for when you already have an FCIDUMP integral file or StackBlock inputs. Here is the bundled C₂ / cc-pVDZ (8e,26o) example, which I ran as is:</p>
+<div class="cb"><pre><code>sym d2h
+orbitals C2.CAS.PVDZ.FCIDUMP.ORIG
+nelec 8
+spin 0
+irrep 1
+hf_occ integral
+schedule default
+maxM 500
+maxiter 30
+num_thrds 4</code></pre></div>
+<p><code>block2main dmrg.conf &gt; dmrg.out</code> took 50 seconds on 4 cores; the final energy, −75.7283421237 Eh, differs from the official documentation's −75.7283421257 Eh by 2×10⁻⁹. The command line reorders orbitals with Fiedler by default.</p>
+<p><b>Python driver</b>, for research and building on top; the next section uses it throughout.</p>
+</div>
+</div>
+</section>

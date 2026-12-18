@@ -1,0 +1,221 @@
+<section class="band" id="run">
+<div class="wrap">
+<h2>Tested examples: all 7 matched the exact answer</h2>
+<p class="narrow">Every result was obtained by actually running it in the environment above; references are PySCF FCI/CASSCF or the official documentation. Energies are in Hartree.</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>Example</th><th>System and mode</th><th>block2 result</th><th>Reference</th><th>Deviation</th><th>Time</th></tr></thead>
+<tbody id="runs"></tbody>
+</table></div>
+
+<div class="cols">
+<div>
+<h3>Example 1: N₂ / STO-3G, SU2 mode, checked against FCI</h3>
+<div class="cb"><pre><code>import numpy as np
+from pyscf import gto, scf, fci
+from pyblock2._pyscf.ao2mo import integrals as itg
+from pyblock2.driver.core import DMRGDriver, SymmetryTypes
+
+mol = gto.M(atom="N 0 0 0; N 0 0 2.2", basis="sto3g",
+            symmetry="d2h", verbose=0)
+mf = scf.RHF(mol).run(conv_tol=1e-14)
+ncas, n_elec, spin, ecore, h1e, g2e, orb_sym = \
+    itg.get_rhf_integrals(mf, ncore=0, ncas=None, g2e_symm=8)
+
+driver = DMRGDriver(scratch="./tmp", symm_type=SymmetryTypes.SU2,
+                    n_threads=4)
+driver.initialize_system(n_sites=ncas, n_elec=n_elec,
+                         spin=spin, orb_sym=orb_sym)
+mpo = driver.get_qc_mpo(h1e=h1e, g2e=g2e, ecore=ecore, iprint=0)
+ket = driver.get_random_mps(tag="GS", bond_dim=250, nroots=1)
+e = driver.dmrg(mpo, ket, n_sweeps=20,
+                bond_dims=[250]*4 + [500]*4,
+                noises=[1e-4]*4 + [1e-5]*4 + [0],
+                thrds=[1e-10]*8, iprint=0)
+
+print(e, fci.FCI(mf).kernel()[0])          # -107.4448585490 vs -107.4448585489
+print(np.linalg.eigvalsh(driver.get_1pdm(ket))[::-1])   # natural occupations</code></pre></div>
+<p>Five key steps: integrals from PySCF → create the Driver and declare the symmetry → build the MPO → random initial MPS → sweep with three "schedules" for bond dimension, noise and Davidson threshold. <code>bond_dims</code>, <code>noises</code> and <code>thrds</code> are per-sweep lists; once a list runs out, its last value is reused.</p>
+</div>
+<div>
+<h3>Example 7: block2 as the active-space solver for PySCF CASSCF</h3>
+<p>The officially recommended <code>pyscf/dmrgscf</code> plugin<sup><a href="#s20">20</a>,<a href="#s21">21</a></sup> is not on PyPI; it installs from GitHub and calls <code>block2main</code> as a subprocess. I wrote a solver of about 25 lines that runs entirely in-process using only the public driver API:</p>
+<div class="cb"><pre><code>from pyscf import gto, scf, mcscf, ao2mo
+from pyblock2.driver.core import DMRGDriver, SymmetryTypes
+
+class Block2CASSolver:
+    def __init__(self, bond_dim=400, n_threads=4):
+        self.M, self.nt, self.spin, self.nroots = bond_dim, n_threads, 0, 1
+    def kernel(self, h1, h2, norb, nelec, ci0=None, ecore=0, **kw):
+        na, nb = nelec if isinstance(nelec, (tuple, list)) \
+                 else ((nelec + 1)//2, nelec//2)
+        d = DMRGDriver(scratch="./tmp_scf", symm_type=SymmetryTypes.SU2,
+                       n_threads=self.nt)
+        d.initialize_system(n_sites=norb, n_elec=na+nb, spin=na-nb)
+        mpo = d.get_qc_mpo(h1e=h1, g2e=ao2mo.restore(1, h2, norb),
+                           ecore=ecore, iprint=0)
+        ket = d.get_random_mps(tag="CAS", bond_dim=self.M//2, nroots=1)
+        e = d.dmrg(mpo, ket, n_sweeps=16,
+                   bond_dims=[self.M//2]*4 + [self.M]*4,
+                   noises=[1e-4]*4 + [1e-5]*4 + [0],
+                   thrds=[1e-10]*8, iprint=0)
+        self.d = d
+        return e, ket
+    def make_rdm1(self, ket, norb, nelec):
+        return self.d.get_1pdm(ket)
+    def make_rdm12(self, ket, norb, nelec):
+        # transpose(0,3,1,2) turns block2's 2PDM into PySCF's chemists' notation
+        return self.d.get_1pdm(ket), self.d.get_2pdm(ket).transpose(0, 3, 1, 2)
+
+mol = gto.M(atom="N 0 0 0; N 0 0 1.4", basis="cc-pvdz", verbose=0)
+mf = scf.RHF(mol).run()
+mc = mcscf.CASSCF(mf, 8, 10)
+mc.fcisolver = Block2CASSolver()
+print(mc.kernel()[0])   # -108.9942358609, 5e-12 from PySCF's own FCI solver</code></pre></div>
+<p class="sub">The repository also has an older in-process solver, <code>pyblock2/dmrgscf.py</code> (class <code>DMRGCI</code>, using the low-level <code>block2.su2</code> API directly). I read the code but did not run it.</p>
+</div>
+</div>
+
+<div class="cols">
+<div>
+<h3>Example 3: a 100-site Heisenberg chain (SU2)</h3>
+<div class="cb"><pre><code>driver = DMRGDriver(scratch="./tmp", symm_type=SymmetryTypes.SU2, n_threads=4)
+driver.initialize_system(n_sites=100, heis_twos=1, spin=0)
+b = driver.expr_builder()
+for i in range(99):
+    b.add_term("(T+T)0", [i, i+1], -np.sqrt(3)/2)   # S_i . S_{i+1} in SU(2) form
+mpo = driver.get_mpo(b.finalize(adjust_order=False), iprint=0)</code></pre></div>
+<p>Energy −44.1277398882, −0.44128 per site, close to the Bethe-ansatz thermodynamic limit \(1/4-\ln2=-0.44315\); the difference comes from the open boundaries. It matches the official tutorial value of −44.1277398850.</p>
+</div>
+<div>
+<h3>Example 4: a small lesson with excited states</h3>
+<p>I used <code>nroots=3</code> for three Ag singlet states of N₂. My first check against PySCF FCI with <code>fix_spin_</code> disagreed on the second root. Computing \(\langle S^2\rangle\) root by root showed that the FCI penalty had missed the −106.9596 singlet; block2 was the one that was right. SU2 mode searches only within the singlet space and cannot mix in the \(S^2=6\) quintet, which is exactly the benefit of spin adaptation.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="conv">
+<div class="wrap">
+<h2>Convergence and orbital ordering: a 70× difference at the same M</h2>
+<div class="cols">
+<div>
+<p>System: N₂ at 1.6 Å, cc-pVDZ, frozen 1s, (10e,16o) active space; FCI reference −108.9751246263 Eh (27 s in PySCF). I ran reverse sweeps first with PySCF's default Hartree-Fock orbital order, then after reordering with block2's <code>driver.orbital_reordering(h1e, g2e)</code> (Fiedler vector).</p>
+<div class="legend"><span style="--c:var(--red)">default orbital order</span><span style="--c:var(--blue)">Fiedler reordering</span></div>
+<div class="bars" id="cv"></div>
+<p class="sub">Bars on a log scale (shorter means smaller error); values are the energy difference from FCI in mEh. After Fiedler reordering the error at M=1000 is 1.2×10⁻⁵ mEh.</p>
+</div>
+<div>
+<h3>Three takeaways</h3>
+<ol class="steps">
+<li><b>Ordering is free accuracy:</b> an MPS is a 1D chain, so strongly interacting orbitals should sit next to each other. At M=400 the error falls from 0.41 to 0.0058 mEh. <code>block2main</code> reorders by default, but the Python driver does not; you must call it yourself.</li>
+<li><b>The chemical-accuracy threshold</b> is 1.6 mEh (1 kcal/mol). The default order needs M=300 to get under it (M=200 is still 1.95 mEh off); after reordering, M=100 already does (0.67 mEh).</li>
+<li><b>Be careful with extrapolation:</b> with the default order, a linear \(E(\text{DW})\) fit over the five points M=300–100 lands 1.35 mEh below FCI; using only the largest 4 points gives 0.011 mEh, and 3 points 0.18 mEh. The choice of points changes the result by more than an order of magnitude, so use only large-M, small-DW points and report an extrapolation error.</li>
+</ol>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="chem">
+<div class="wrap">
+<h2>Chemistry cases: where DMRG cannot be replaced</h2>
+<p class="narrow">I computed all three cases on the same 4-core machine with block2 0.5.4 (every point of H₁₀ and ethylene checked against PySCF FCI), then list some published studies done with block2. They cover three typical kinds of strong correlation: several bonds breaking at once, a π bond twisted into a diradical, and multiple bonds between transition metals.</p>
+</div>
+</section>
+
+<section class="band panel" id="chemA">
+<div class="wrap cols">
+<div>
+<h3>Case A · Linear H₁₀ chain: coupled cluster collapses in the bond-breaking region</h3>
+<p>Ten hydrogen atoms equally spaced on a line, STO-6G basis (10 orbitals, 10 electrons), with the spacing \(R\) stretched from 0.7 Å to 3.0 Å. This is a classic DMRG benchmark: stretched, each H atom keeps one unpaired electron, the system becomes an antiferromagnetic spin chain, and all ten electrons are strongly correlated at once.</p>
+<p>With 10 orbitals, DMRG at \(M=400\) is exact. I checked two points, \(R=1.6\) and 2.5 Å, with PySCF FCI: the difference is \(\le6\times10^{-7}\) Eh (at 2.5 Å DMRG is even slightly lower, meaning PySCF's Davidson had not fully converged). The table gives each method's error relative to DMRG in mEh:</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>R (Å)</th><th>DMRG = FCI (Eh)</th><th>RHF</th><th>CCSD</th><th>CCSD(T)</th><th>HONO / LUNO occupation</th></tr></thead>
+<tbody id="h10t"></tbody>
+</table></div>
+</div>
+<div>
+<h3>Reading the table</h3>
+<ul>
+<li><b>Near equilibrium (0.7–1.1 Å):</b> CCSD(T) is within 0.3 mEh, as a "gold standard" should be. HONO/LUNO occupations are 1.87/0.14, still single-reference.</li>
+<li><b>It starts to fail at 1.3 Å:</b> CCSD(T) is 4 mEh below the exact value. Coupled cluster is not variational, so its energy can fall below the true one; here "lower" means "more wrong".</li>
+<li><b>It collapses beyond 1.6 Å:</b> CCSD is 266 mEh (about 167 kcal/mol) below the exact energy and CCSD(T) 285 mEh below; at 3.0 Å PySCF's CCSD no longer converges. These are converged non-physical solutions and cannot be used.</li>
+<li><b>The RHF error grows steadily</b> to 1.38 Eh: closed-shell RHF forces each pair of electrons into one orbital, which is completely wrong at the dissociation limit.</li>
+<li><b>Occupations</b> go from 1.93/0.07 to 1.03/0.97: HONO and LUNO become almost equally occupied, the quantitative signal that several determinants are needed.</li>
+</ul>
+<p class="key">What this means for ML force fields: if bond-breaking structures slip into a training set, CCSD(T) labels can be hundreds of mEh too low. Screen by natural occupation first, and use DMRG or multireference methods for structures whose occupations deviate clearly from 2 and 0.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="chemB">
+<div class="wrap cols">
+<div>
+<h3>Case B · Twisted ethylene: breaking the π bond into a diradical</h3>
+<p>Rigidly rotate one CH₂ group of ethylene about the C=C axis by \(\theta\) (bond lengths and angles fixed, cc-pVDZ). At \(\theta=90^\circ\) the two p orbitals are orthogonal, the π bond is fully broken, and each carbon keeps one electron: the simplest diradical.</p>
+<p>Method: CASSCF(2e,2o) for the orbitals, then singlet and triplet DMRG-CASCI in the full valence (12e,12o) space (SU2 mode, \(M=400\)), with every point checked against PySCF FCI in the same space.</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>θ</th><th>RHF relative</th><th>CAS(2,2) relative</th><th>DMRG (12e,12o) relative</th><th>T − S</th><th>π / π* occupation</th></tr></thead>
+<tbody id="etht"></tbody>
+</table></div>
+<p class="sub">Energies in kcal/mol relative to each method's value at 0°. Singlet DMRG differs from FCI by at most 4×10⁻⁷ Eh, and the triplet by at most 1×10⁻⁶ Eh from 30° to 90°.</p>
+</div>
+<div>
+<h3>Reading the table</h3>
+<ul>
+<li><b>RHF overestimates the twisting barrier by about 52 kcal/mol:</b> at 90° the RHF barrier is 129.6 kcal/mol, DMRG gives 77.8 kcal/mol. RHF forces the two electrons into one orbital, but at 90° π and π* are degenerate and the correct wavefunction is an equal mix of two configurations.</li>
+<li><b>Occupations are the most direct evidence:</b> π/π* go continuously from 1.92/0.09 to 1.001/1.001; at 90° it is a perfect diradical.</li>
+<li><b>The singlet-triplet gap falls from 118 to −1.5 kcal/mol:</b> at 90° the triplet lies slightly below the singlet, as Hund's rule expects for two orthogonal, degenerate orbitals. Near-degenerate spin-state ordering like this is exactly where DFT is least reliable and multireference methods must step in.</li>
+<li><b>CAS(2,2) already captures most of the static correlation</b> (barrier 72.5 kcal/mol); expanding to (12,12) adds about 5 kcal/mol. This is a rigid twist with no geometry optimization and no NEVPT2 dynamic correlation, so these numbers cannot be compared directly with experimental activation energies.</li>
+</ul>
+<div class="key"><b>A real pitfall:</b> my first 0° triplet came out at −77.75313 Eh, 150 mEh above FCI (−77.90331 Eh): DMRG had converged to the wrong state. Raising the initial noise from 10⁻⁴ to 10⁻³ and sweeping longer, with the same default random guess, gave the same result; three different random seeds (<code>driver.bw.b.Random.rand_seed(seed)</code>) all gave −77.90331. My guess is that the default random guess happened to have almost no overlap with the true lowest triplet (a ππ* excitation whose spatial symmetry differs from the ground state's), and noise generated by the Hamiltonian cannot change spatial symmetry to bring it back; I did not verify this guess further. Practical rule: repeat excited-state and non-singlet runs with several seeds, or give <code>orb_sym</code> and target an irrep, and check once against a small-space FCI.</div>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="chemC">
+<div class="wrap cols">
+<div>
+<h3>Case C · Cr₂: one of the hardest diatomics in quantum chemistry</h3>
+<p>The chromium dimer formally has a sextuple bond; the correlation among its 12 3d and 4s valence electrons is extreme, and for decades different methods have disagreed on its binding energy by more than 0.6 eV. The repository ships a Cr₂ FCIDUMP (<code>data/CR2.SVP.FCIDUMP</code>, bond length 1.68 Å, 48 electrons in 42 orbitals, generated by <code>tests/cr2-gs</code>). The FCI dimension of this space is about \(\binom{42}{24}^2\approx10^{23}\).</p>
+<p>SU2 mode with Fiedler ordering: 12 sweeps up to \(M=500\) (4 cores shared with other jobs, about 14 minutes), then reverse sweeps:</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>Stage</th><th>M</th><th>Discarded weight</th><th>Energy (Eh)</th></tr></thead>
+<tbody>
+<tr><td>end of 12 forward sweeps</td><td>500</td><td>—</td><td>−2086.46655</td></tr>
+<tr><td>2 more sweeps</td><td>500</td><td>7.9×10⁻⁴</td><td>−2086.47553</td></tr>
+<tr><td>2 reverse sweeps</td><td>400</td><td>1.1×10⁻³</td><td class="bad">−2086.47667</td></tr>
+<tr><td>2 reverse sweeps</td><td>300</td><td>1.4×10⁻³</td><td>−2086.47042</td></tr>
+<tr><td>2 reverse sweeps</td><td>200</td><td>1.8×10⁻³</td><td>−2086.45505</td></tr>
+</tbody></table></div>
+</div>
+<div>
+<h3>What these numbers say</h3>
+<ul>
+<li><b>Far from converged:</b> at the same \(M=500\), two more sweeps lowered the energy by another 9 mEh, and \(M=400\) came out lower than \(M=500\), so the earlier \(M=500\) run had not reached its minimum. The discarded weight is around \(10^{-3}\), over a hundred times larger than in the N₂ example.</li>
+<li><b>Extrapolation is not possible here:</b> derivation 11 requires each \(M\) to be converged with small DW; neither holds, so any linear extrapolation would be meaningless.</li>
+<li><b>The scale needed:</b> in 2022 Larsson, Zhai, Umrigar and Chan studied Cr₂ with PySCF and block2 (cc-pVDZ-DK, frozen Ne core, 28 electrons in 76 orbitals), using SU(2) DMRG with bond dimensions up to 28000 and cross-checking against SHCI<sup><a href="#s26">26</a></sup>. That is about 56 times my 500, roughly 180,000 times the cost at \(M^3\) scaling (different active spaces, so an order-of-magnitude comparison only).</li>
+<li><b>Chemical conclusions of that work:</b> the potential curve has no double minimum; it agrees well with the experimental curve overall; and the experimental assignment of the "shelf" vibrational levels is likely off by one quantum number (changing \(v_{\text{prog}}\) from 24 to 23 cuts the RMS deviation between theoretical and experimental frequencies from 113 cm⁻¹ to 19 cm⁻¹)<sup><a href="#s26">26</a></sup>.</li>
+</ul>
+<p class="sub">I found no verifiable literature reference energy for exactly this FCIDUMP (SV(P), 1.68 Å, 48e/42o), so no "error" is given here.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="chemD">
+<div class="wrap">
+<h3>Published studies done with block2 (systems as given in the papers)</h3>
+<div class="tw"><table class="stack">
+<thead><tr><th>System</th><th>Active space</th><th>What block2 did</th><th>Source</th></tr></thead>
+<tbody>
+<tr><td>Benzene (cc-pVDZ)</td><td>(30e, 108o)</td><td>parallel DMRG at M=6000 on 2800 cores, correlation energy −859.1 mEh</td><td><sup><a href="#s4">4</a></sup></td></tr>
+<tr><td>Nitrogenase FeMo cofactor model</td><td>(113e, 76o)</td><td>parallel sweeps at M=3000; truncation error 7×10⁻⁴, much harder than benzene</td><td><sup><a href="#s4">4</a></sup></td></tr>
+<tr><td>Protonated iron-sulfur dimer [Fe₂S(CH₃)(SCH₃)₄]³⁻</td><td>(48e, 36o)</td><td>timing comparison of SU2 and SZ modes</td><td><sup><a href="#s3">3</a></sup></td></tr>
+<tr><td>[DyCl₆]³⁻ lanthanide complex</td><td>(9e, 70o)</td><td>one-step vs two-step spin-orbit-coupling DMRG</td><td><sup><a href="#s3">3</a>,<a href="#s6">6</a></sup></td></tr>
+<tr><td>[Fe₂OCl₆]²⁻</td><td>(30e, 300o)</td><td>DMRG with a similarity-transformed (transcorrelated) Hamiltonian</td><td><sup><a href="#s3">3</a></sup></td></tr>
+<tr><td>C₂ potential curve</td><td>(8e, 80o) reference</td><td>DMRG-CASSCF plus dynamic-correlation methods compared</td><td><sup><a href="#s3">3</a></sup></td></tr>
+<tr><td>Cr₂ potential curve</td><td>(28e, 76o)</td><td>SU(2) DMRG up to M=28000, cross-checked with SHCI</td><td><sup><a href="#s26">26</a></sup></td></tr>
+</tbody></table></div>
+<p class="sub">I read only the abstracts or relevant passages of these papers and did not reproduce their calculations.</p>
+</div>
+</section>

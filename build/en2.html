@@ -1,0 +1,334 @@
+<section class="band" id="why">
+<div class="wrap cols">
+<div>
+<h2>Why DMRG: the exponential wall of FCI</h2>
+<p>With \(N\) electrons in \(K\) spatial orbitals, full configuration interaction (FCI) has about \(\binom{K}{N_\alpha}\binom{K}{N_\beta}\) determinants. The (10e,16o) active space in my example 5 already has \(4368^2\approx1.9\times10^7\); (30e,30o) exceeds \(10^{16}\), more than any computer can store.</p>
+<p>Strongly correlated systems, such as stretched bonds, transition-metal clusters and diradicals, are exactly the ones that need large active spaces. Single-reference methods (CCSD(T), DFT) fail there because no single determinant dominates the wavefunction. In example 1, stretching N₂ to 2.2 Å turns the natural occupations into 1.41 / 1.10 / 1.10 / 0.90 / 0.90 / 0.60, a textbook multireference signature.</p>
+</div>
+<div>
+<h3>How DMRG gets around the wall</h3>
+<p>DMRG (density matrix renormalization group) was introduced by White in 1992<sup><a href="#s22">22</a></sup>, and Chan and Head-Gordon brought it systematically to ab initio quantum chemistry in 2002<sup><a href="#s8">8</a></sup>. In the modern view it is variational optimization within the class of matrix product states (MPS)<sup><a href="#s23">23</a></sup>.</p>
+<div class="key">Key intuition: accuracy is set not by the number of orbitals but by how much entanglement runs along the orbital chain. Larger bond dimension \(M\) represents more entanglement; for large enough \(M\), DMRG converges to FCI.</div>
+<p>The cost is polynomial: about \(O(M^3K^3)+O(M^2K^4)\) per sweep in time and \(O(M^2K^2)\) in memory<sup><a href="#s8">8</a>,<a href="#s7">7</a></sup>. So 100 orbitals at \(M\) in the thousands is feasible on a cluster, while FCI of the same size is out of the question.</p>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="theory">
+<div class="wrap">
+<h2>Theory: MPS, MPO and the sweep</h2>
+<div class="cols">
+<div>
+<h3>Matrix product states (MPS)</h3>
+<p>Treat each orbital's occupation \(n_k\in\{|0\rangle,|\!\uparrow\rangle,|\!\downarrow\rangle,|\!\uparrow\downarrow\rangle\}\) as a "physical index"; the FCI coefficients factor into a product of matrices:</p>
+<p>$$|\Psi\rangle=\sum_{\{n\}} A^{n_1}[1]\,A^{n_2}[2]\cdots A^{n_K}[K]\;|n_1n_2\cdots n_K\rangle$$</p>
+<p>Each \(A^{n_k}[k]\) is an \(M\times M\) matrix. The parameter count drops from exponential to \(O(KM^2)\). The entanglement entropy between left and right parts is at most \(\ln M\), which is why \(M\) controls accuracy.</p>
+<h3>Matrix product operators (MPO)</h3>
+<p>The Hamiltonian is written with the same chain structure:</p>
+<p>$$\hat H=\sum_{pq}h_{pq}a_p^\dagger a_q+\tfrac12\sum_{pqrs}v_{pqrs}a_p^\dagger a_q^\dagger a_r a_s=\hat W[1]\,\hat W[2]\cdots\hat W[K]$$</p>
+<p>The quantum chemistry Hamiltonian has \(O(K^4)\) terms, and a straightforward MPO has bond dimension \(O(K^2)\). Chan et al. showed in 2016 that the "normal/complementary operator" trick of traditional DMRG (the NC/CN partition) is equivalent to a particularly efficient MPO construction<sup><a href="#s7">7</a></sup>. block2 was rewritten around this "MPO formalism", which is what "DMRG in MPO formalism" in the repository description means.</p>
+</div>
+<div>
+<h3>What happens in one step of a sweep</h3>
+<ol class="steps">
+<li><b>Contract environments:</b> contract all tensors and MPO to the left of the active sites into a left environment \(L\), and likewise \(R\) on the right. They are cached and updated incrementally during the sweep.</li>
+<li><b>Solve the effective eigenproblem:</b> use Davidson iterations for \(\hat H_{\text{eff}}\psi=E\psi\) in the two-site space, dimension about \(16M^2\), with only matrix-vector products and no explicit matrix.</li>
+<li><b>Truncate:</b> SVD \(\psi\) (or diagonalize the density matrix) and keep the \(M\) largest singular values. The weight thrown away is the discarded weight (DW), an indicator of the error.</li>
+<li><b>Add noise to avoid getting stuck:</b> early sweeps add perturbative noise to help the MPS escape local minima and wrong quantum-number sectors.</li>
+<li><b>Move the window:</b> shift one site to the right and repeat; at the end reverse direction. The energy decreases monotonically over sweeps and converges to the optimal MPS for the given \(M\).</li>
+</ol>
+<p class="sub">Two-site energies include intermediate states beyond \(M\), so they are not strictly variational; block2's command line ends with one-site sweeps by default to give the energy of an MPS that truly has bond dimension \(M\). That is why, in my C₂ example, the last two sweeps went from −75.72836566 back up to −75.72834212 Eh.</p>
+<h3>Energy extrapolation</h3>
+<p>The usual practice is a "reverse sweep" with decreasing \(M\), recording each energy and DW, then a linear extrapolation \(E(\text{DW}\to0)\)<sup><a href="#s10">10</a></sup>. <a href="#conv">My test below</a> shows this step is very sensitive to which points are used.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="math">
+<div class="wrap">
+<h2>Derivations: from integrals to sweeps, step by step</h2>
+<p class="narrow">This part derives, one by one, the formulas the main text states directly: 12 sections in all. Each ends with the block2 parameter or function it corresponds to. Notation: \(K\) is the number of spatial orbitals, \(N\) the number of electrons, \(M\) the MPS bond dimension, \(D\) the MPO bond dimension, and \(d=4\) the number of local states per spatial orbital.</p>
+<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px">
+<a class="tag" href="#m1">1 Second-quantized Hamiltonian</a><a class="tag" href="#m2">2 Energy and RDMs</a><a class="tag" href="#m3">3 Eckart-Young truncation</a><a class="tag" href="#m4">4 TT-SVD and MPS</a><a class="tag" href="#m5">5 Canonical forms</a><a class="tag" href="#m6">6 Variational equation</a><a class="tag" href="#m7">7 Davidson</a><a class="tag" href="#m8">8 MPO and NC/CN</a><a class="tag" href="#m9">9 Complexity</a><a class="tag" href="#m10">10 SU(2) and Wigner-Eckart</a><a class="tag" href="#m11">11 Noise and extrapolation</a><a class="tag" href="#m12">12 Orbital entropy and Fiedler</a>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="m1">
+<div class="wrap cols">
+<div>
+<h3>Derivation 1 · From first to second quantization</h3>
+<p>Take an orthonormal set of spin orbitals \(\{\chi_p\}\). The first-quantized electronic Hamiltonian is a sum of one-body and two-body terms:</p>
+<p>$$\hat H=\sum_{i=1}^{N}\hat h(i)+\sum_{i\lt j}\frac{1}{r_{ij}},\qquad \hat h=-\tfrac12\nabla^2-\sum_A\frac{Z_A}{|\mathbf r-\mathbf R_A|}$$</p>
+<p>The rules of second quantization: a one-body operator \(\sum_i\hat f(i)\) becomes \(\sum_{pq}\langle p|\hat f|q\rangle a_p^\dagger a_q\), and a two-body operator \(\sum_{i\lt j}\hat g(i,j)\) becomes \(\tfrac12\sum_{pqrs}\langle pq|\hat g|rs\rangle a_p^\dagger a_q^\dagger a_s a_r\). Note the annihilators come in the order \(s,r\); acting on determinants this reproduces exactly the signs of the Slater-Condon rules.</p>
+<p>Substituting, with chemists' notation \((pr|qs)=\langle pq|rs\rangle\):</p>
+<p>$$\hat H=\sum_{pq}h_{pq}\,a_p^\dagger a_q+\tfrac12\sum_{pqrs}(pq|rs)\,a_p^\dagger a_r^\dagger a_s a_q$$</p>
+<p>$$h_{pq}=\int\chi_p^*(\mathbf x)\,\hat h\,\chi_q(\mathbf x)\,d\mathbf x,\qquad (pq|rs)=\iint\frac{\chi_p^*(\mathbf x_1)\chi_q(\mathbf x_1)\,\chi_r^*(\mathbf x_2)\chi_s(\mathbf x_2)}{r_{12}}\,d\mathbf x_1 d\mathbf x_2$$</p>
+</div>
+<div>
+<h3>Integrating out spin: the \(E_{pq}\) form</h3>
+<p>Spin orbitals are \(\chi_{p\sigma}=\phi_p(\mathbf r)\sigma\). Since \(\hat h\) and \(1/r_{12}\) contain no spin, integrals are nonzero only for matching spins. Define the spin-summed singlet excitation operator</p>
+<p>$$\hat E_{pq}=\sum_{\sigma}a_{p\sigma}^\dagger a_{q\sigma}$$</p>
+<p>Using \(a_{p\sigma}^\dagger a_{r\tau}^\dagger a_{s\tau}a_{q\sigma}=\hat E_{pq}\hat E_{rs}-\delta_{qr}\hat E_{ps}\) (swap \(a_{q\sigma}\) and \(a_{r\tau}^\dagger\) with the anticommutator), we get the spatial-orbital form:</p>
+<p>$$\hat H=E_{\text{core}}+\sum_{pq}h_{pq}\hat E_{pq}+\tfrac12\sum_{pqrs}(pq|rs)\big(\hat E_{pq}\hat E_{rs}-\delta_{qr}\hat E_{ps}\big)$$</p>
+<p><b>8-fold symmetry:</b> for real orbitals, swapping the two indices of one electron leaves the integral unchanged, \((pq|rs)=(qp|rs)=(pq|sr)\), and so does swapping the two electrons, \((pq|rs)=(rs|pq)\). These generate 8 equivalent permutations, so only about \(K^4/8\) numbers need storing. That is <code>g2e_symm=8</code>; complex orbitals keep only 4-fold symmetry.</p>
+<p><b>Frozen core:</b> if the first \(n_c\) orbitals are always doubly occupied, their effect on the active orbitals is folded into an effective one-body integral \(h^{\text{eff}}_{pq}=h_{pq}+\sum_{c}\big[2(pq|cc)-(pc|cq)\big]\), with the constant part going into \(E_{\text{core}}\). That is exactly the <code>h1e</code> and <code>ecore</code> returned by <code>get_rhf_integrals(mf, ncore, ncas)</code>.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="m2">
+<div class="wrap cols">
+<div>
+<h3>Derivation 2 · The energy needs only the 1PDM and 2PDM</h3>
+<p>Take the expectation value of the Hamiltonian from derivation 1. Define the spin-summed reduced density matrices</p>
+<p>$$\gamma_{pq}=\langle\Psi|\hat E_{pq}|\Psi\rangle,\qquad \Gamma_{pqrs}=\sum_{\sigma\tau}\langle\Psi|a_{p\sigma}^\dagger a_{r\tau}^\dagger a_{s\tau}a_{q\sigma}|\Psi\rangle$$</p>
+<p>Then</p>
+<p>$$E=E_{\text{core}}+\sum_{pq}h_{pq}\gamma_{pq}+\tfrac12\sum_{pqrs}(pq|rs)\,\Gamma_{pqrs}$$</p>
+<p>So however complicated the wavefunction (FCI may have \(10^{16}\) coefficients), the energy is fixed by \(O(K^4)\) numbers. The CASSCF orbital gradient also uses only \(\gamma\) and \(\Gamma\), so as long as DMRG can deliver these two matrices it can plug into any CASSCF program.</p>
+<p class="sub">In block2: <code>get_2pdm(ket).transpose(0,3,1,2)</code> in example 7 turns block2's index order \(\langle a_p^\dagger a_q^\dagger a_r a_s\rangle\) into the \(\Gamma_{pqrs}\) above (chemists' notation). The official tutorial recomputes the energy from the PDMs with exactly this formula and matches the DMRG energy, which validates the transpose.</p>
+</div>
+<div>
+<h3>Natural orbitals and N-representability</h3>
+<p>\(\gamma\) is a Hermitian, positive semidefinite \(K\times K\) matrix. Diagonalizing \(\gamma=U\,\mathrm{diag}(n_1,\dots,n_K)\,U^\dagger\), the columns of \(U\) are the natural orbitals and \(n_k\) the occupation numbers. By the Pauli principle,</p>
+<p>$$0\le n_k\le 2,\qquad \sum_k n_k=\mathrm{Tr}\,\gamma=N$$</p>
+<p>Proof of the upper bound: \(n_k=\langle\Psi|\hat E_{kk}|\Psi\rangle=\langle\hat n_{k\alpha}\rangle+\langle\hat n_{k\beta}\rangle\), and the number operator of a single spin orbital has eigenvalues 0 and 1 only. For a single determinant every \(n_k\in\{0,2\}\) (closed shell); the further they deviate, the more configurations are needed. A common scalar index is the non-idempotency \(\sum_k n_k(2-n_k)\).</p>
+<p class="sub">In block2: example 1 and the H₁₀ case get the occupations with <code>np.linalg.eigvalsh(driver.get_1pdm(ket))</code>.</p>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="m3">
+<div class="wrap cols">
+<div>
+<h3>Derivation 3 · Schmidt decomposition and optimal truncation (Eckart-Young)</h3>
+<p>Cut the \(K\) sites into a left block \(A\) (dimension \(d_A\)) and a right block \(B\) (dimension \(d_B\)). Any state is \(|\Psi\rangle=\sum_{ab}C_{ab}|a\rangle|b\rangle\). SVD the coefficient matrix: \(C=U\Sigma V^\dagger\) with \(U^\dagger U=I\), \(V^\dagger V=I\), \(\sigma_1\ge\sigma_2\ge\dots\ge0\). Defining \(|\alpha\rangle_A=\sum_a U_{a\alpha}|a\rangle\) and \(|\alpha\rangle_B=\sum_b V^*_{b\alpha}|b\rangle\) gives</p>
+<p>$$|\Psi\rangle=\sum_{\alpha=1}^{r}\sigma_\alpha|\alpha\rangle_A|\alpha\rangle_B,\qquad r\le\min(d_A,d_B)$$</p>
+<p><b>Reduced density matrix:</b> \(\rho_A=\mathrm{Tr}_B|\Psi\rangle\langle\Psi|=CC^\dagger=U\Sigma^2U^\dagger\), with eigenvalues \(\sigma_\alpha^2\). So White's "diagonalize the density matrix and keep the states with the largest eigenvalues" is exactly the same as "SVD and keep the largest singular values".</p>
+</div>
+<div>
+<h3>Why keeping the largest M is optimal</h3>
+<p>Problem: among all states with Schmidt rank at most \(M\), find the one closest to \(|\Psi\rangle\); that is, minimize \(\||\Psi\rangle-|\tilde\Psi\rangle\|^2=\|C-\tilde C\|_F^2\) subject to \(\mathrm{rank}\,\tilde C\le M\).</p>
+<p>Eckart-Young theorem: the optimum is \(\tilde C=\sum_{\alpha\le M}\sigma_\alpha u_\alpha v_\alpha^\dagger\), with error</p>
+<p>$$\min_{\mathrm{rank}\,\tilde C\le M}\|C-\tilde C\|_F^2=\sum_{\alpha\gt M}\sigma_\alpha^2\equiv\varepsilon_{\text{DW}}$$</p>
+<p>Proof sketch: the Frobenius norm is unitarily invariant, so take \(C=\Sigma\). Any rank-\(M\) \(\tilde C\) has a null space of dimension at least \(r-M\); by Weyl's inequality \(\sigma_{i+M}(C)\le\sigma_i(C-\tilde C)\), and summing the squares gives the lower bound, which the truncated SVD attains.</p>
+<p>That is the precise meaning of the discarded weight (DW): the squared wavefunction error caused by truncation. It also bounds the entanglement entropy: keeping \(M\) states gives \(S=-\sum_\alpha\sigma_\alpha^2\ln\sigma_\alpha^2\le\ln M\) (equality for a uniform distribution).</p>
+<p class="sub">In block2: the <code>dws</code> returned by <code>get_dmrg_results()</code>; the <code>cutoff</code> parameter also drops singular values below a threshold.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="m4">
+<div class="wrap cols">
+<div>
+<h3>Derivation 4 · Building an exact MPS by successive SVDs (TT-SVD)</h3>
+<p>View the FCI coefficients as an order-\(K\) tensor \(\Psi_{n_1n_2\cdots n_K}\), \(n_k\in\{1,\dots,d\}\).</p>
+<ol class="steps">
+<li>Reshape into a \(d\times d^{K-1}\) matrix and SVD: \(\Psi_{n_1,(n_2\cdots n_K)}=\sum_{\alpha_1}U_{n_1\alpha_1}\,\Sigma_{\alpha_1}V^\dagger_{\alpha_1,(n_2\cdots)}\). Set \(A^{n_1}[1]_{1\alpha_1}=U_{n_1\alpha_1}\).</li>
+<li>Reshape \(\Sigma V^\dagger\) into an \((r_1d)\times d^{K-2}\) matrix and SVD again to get \(A^{n_2}[2]_{\alpha_1\alpha_2}\).</li>
+<li>Repeat to the last site to get \(\Psi_{n_1\cdots n_K}=A^{n_1}[1]A^{n_2}[2]\cdots A^{n_K}[K]\).</li>
+</ol>
+<p>The rank \(r_k\) of bond \(k\) equals the Schmidt rank of the cut at \(k\), so</p>
+<p>$$r_k\le\min\big(d^{k},\,d^{K-k}\big)$$</p>
+<p>An exact representation needs middle bond dimension \(d^{K/2}=2^K\), still exponential. The whole point of DMRG is that physical ground states have rapidly decaying Schmidt spectra, so cutting \(r_k\) to \(M\) discards only a small \(\varepsilon_{\text{DW}}\).</p>
+</div>
+<div>
+<h3>How truncation errors add up</h3>
+<p>Each bond is truncated once; because the left bases are already orthonormal, the error components are orthogonal, so the total error satisfies</p>
+<p>$$\big\||\Psi\rangle-|\Psi_M\rangle\big\|^2\le\sum_{k=1}^{K-1}\varepsilon_k$$</p>
+<p>Parameter count: \(d\,M^2\) per tensor, \(O(dKM^2)\) in total. Compared with FCI's \(\binom{K}{N/2}^2\): at \(K=50\), \(M=2000\) the MPS has about \(8\times10^8\) numbers (about 6 GB), while FCI needs \(10^{28}\).</p>
+<p><b>Quantum-number conservation makes the matrices block-sparse:</b> each bond state carries quantum numbers \((N,S,\Gamma)\), and \(A^{n}[k]\) is nonzero only when \(q_{\text{right}}=q_{\text{left}}+q(n)\). The \(M\) states split into many small blocks, so the real cost is far below a dense \(M^3\). This is why the measured scaling in Fig. 1 of the 2023 paper is below \(O(M^3)\)<sup><a href="#s3">3</a></sup>.</p>
+<p class="sub">In block2: <code>SparseMatrix</code> and <code>StateInfo</code> (<code>src/core/sparse_matrix.hpp</code>, <code>state_info.hpp</code>) are this quantum-number-labelled block-sparse structure.</p>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="m5">
+<div class="wrap cols">
+<div>
+<h3>Derivation 5 · Gauge freedom and the mixed canonical form</h3>
+<p>For any invertible \(X\), \(A[k]\to A[k]X\), \(A[k+1]\to X^{-1}A[k+1]\) leaves the state unchanged. Using this freedom, QR-decompose \(A[k]=Q\,R\) and absorb \(R\) to the right, giving a left-orthonormal tensor:</p>
+<p>$$\sum_{n}A^{n\dagger}[k]A^{n}[k]=I\qquad(\text{left-orthonormal, L})$$</p>
+<p>$$\sum_{n}B^{n}[k]B^{n\dagger}[k]=I\qquad(\text{right-orthonormal, R})$$</p>
+<p>Mixed canonical form: everything left of centre \(c\) is L, everything right is R, and the centre tensor \(C^{n_c}\) is arbitrary:</p>
+<p>$$|\Psi\rangle=\sum_{\alpha\beta n}C^{n}_{\alpha\beta}\,|\alpha\rangle_L|n\rangle|\beta\rangle_R$$</p>
+<p>where \(|\alpha\rangle_L\) and \(|\beta\rangle_R\) are defined recursively by the L and R tensors and are each orthonormal.</p>
+</div>
+<div>
+<h3>Three benefits</h3>
+<ul>
+<li><b>Local norm:</b> \(\langle\Psi|\Psi\rangle=\sum|C^n_{\alpha\beta}|^2=\|C\|_F^2\). Proof: the left and right bases are orthonormal, so all cross terms vanish.</li>
+<li><b>Optimal truncation:</b> when SVD-ing the centre tensor, the singular values of \(C\) are exactly the Schmidt coefficients of the whole state at that bond, so local truncation equals globally optimal truncation (derivation 3). In a non-orthogonal gauge, a local SVD is not optimal.</li>
+<li><b>Standard eigenproblem:</b> the variational equation in derivation 6 has no overlap matrix, so the generalized problem \(Hc=ESc\) becomes the standard \(Hc=Ec\), which is far more stable numerically.</li>
+</ul>
+<p>Moving the centre one step right during a sweep: SVD the two-site tensor \(\Theta=U\Sigma V^\dagger\); \(U\) becomes the new L tensor and \(\Sigma V^\dagger\) the new centre.</p>
+<p class="sub">In block2: the output <code>Final canonical form = SRRRR…</code> (S centre, R/L right/left-orthonormal); <code>driver.align_mps_center</code> moves the centre.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="m6">
+<div class="wrap cols">
+<div>
+<h3>Derivation 6 · The DMRG variational equation</h3>
+<p>Fix every tensor except the centre and minimize the Rayleigh quotient over the centre coefficients \(c\):</p>
+<p>$$E[c]=\frac{\langle\Psi(c)|\hat H|\Psi(c)\rangle}{\langle\Psi(c)|\Psi(c)\rangle}=\frac{c^\dagger H_{\text{eff}}\,c}{c^\dagger c}$$</p>
+<p>The denominator simplifies by the local norm of derivation 5. Setting the derivative with respect to \(c^*\) to zero:</p>
+<p>$$\frac{\partial E}{\partial c^*}=\frac{H_{\text{eff}}c-E\,c}{c^\dagger c}=0\;\;\Rightarrow\;\;H_{\text{eff}}\,c=E\,c$$</p>
+<p>So each step is a standard eigenproblem, taking the lowest eigenvalue. Because each step minimizes over a space containing the previous solution, the one-site DMRG energy is non-increasing over sweeps and always an upper bound to the true energy (variational principle).</p>
+<h3>Tensor structure of the effective Hamiltonian</h3>
+<p>With the MPO \(\hat H=\sum W[1]W[2]\cdots W[K]\) and the centre at \(k\):</p>
+<p>$$(H_{\text{eff}})_{(\alpha n\beta),(\alpha' n'\beta')}=\sum_{a,b}L^{a}_{\alpha\alpha'}\;W[k]^{a b}_{n n'}\;R^{b}_{\beta\beta'}$$</p>
+<p>\(L^a\) is the matrix of the \(a\)-th "left operator" of the left block in the \(M\)-dimensional basis, \(R^b\) likewise; \(a,b\) are the MPO's virtual indices (\(D\) of them).</p>
+</div>
+<div>
+<h3>The two-site version, and why it is not strictly variational</h3>
+<p>Two-site DMRG optimizes \(\Theta^{n_kn_{k+1}}_{\alpha\beta}\) of dimension \(d^2M^2=16M^2\). After solving, \(\Theta\) must be truncated back to \(M\); the pre-truncation energy comes from a space larger than \(M\), so the two-site energies printed during a sweep are slightly below "the energy of an MPS with bond dimension \(M\)". Only a final one-site sweep (or recomputing the expectation value of the truncated state) gives a true variational upper bound.</p>
+<p>That explains why, in the C₂ example, the energy rose from −75.72836566 to −75.72834212 Eh in the last two sweeps: the first is a two-site energy, the second the true energy of the \(M=500\) MPS from the one-site sweep.</p>
+<h3>Recursion for the environment</h3>
+<p>The left environment accumulates one site at a time:</p>
+<p>$$L^{b}[k+1]_{\beta\beta'}=\sum_{a,\alpha,\alpha',n,n'}A^{n*}_{\alpha\beta}\,L^{a}[k]_{\alpha\alpha'}\,W[k]^{ab}_{nn'}\,A^{n'}_{\alpha'\beta'}$$</p>
+<p>DMRG papers call this "blocking + renormalization": first merge the new site into the block (blocking), then project onto the \(M\) kept states (renormalization), which is where "renormalization" in the name comes from.</p>
+<p class="sub">In block2: environments live on disk and only those near the current site are loaded during a sweep, see <code>moving_environment.hpp</code>; <code>Tblk</code> and <code>Trot</code> in the timing output are the blocking and rotation (projection) times.</p>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="m7">
+<div class="wrap cols">
+<div>
+<h3>Derivation 7 · The Davidson method</h3>
+<p>Goal: the lowest eigenpair of a large Hermitian matrix \(H\) (here \(H_{\text{eff}}\), dimension \(n\sim16M^2\)) using only products \(Hv\).</p>
+<p>Let \(V_m=[v_1,\dots,v_m]\) be an orthonormal basis of the current subspace. Do Rayleigh-Ritz in the subspace: solve the \(m\times m\) problem \(V_m^\dagger HV_m\,y=\theta y\) to get the Ritz vector \(u=V_my\). Residual \(r=Hu-\theta u\).</p>
+<p>The ideal correction \(t\) satisfies \(H(u+t)=\lambda(u+t)\). Dropping second-order terms and taking \(\lambda\approx\theta\):</p>
+<p>$$(H-\theta I)\,t=-r$$</p>
+<p>Solving it exactly is as hard as the original problem. Davidson's idea is to approximate \(H\) by its diagonal \(D=\mathrm{diag}(H)\):</p>
+<p>$$t=-(D-\theta I)^{-1}r$$</p>
+<p>Orthogonalize \(t\) against \(V_m\), add it to the subspace, and repeat. Jacobi-Davidson instead projects the correction equation onto the orthogonal complement of \(u\), so \(t\) cannot fall back along \(u\).</p>
+</div>
+<div>
+<h3>Why it works so well in DMRG</h3>
+<ul>
+<li>The quantum chemistry \(H_{\text{eff}}\) is reasonably diagonally dominant, so the diagonal preconditioner is effective.</li>
+<li>The wavefunction from the previous step (after the basis change) is an excellent initial vector; late in a sweep each site often converges in 2–5 iterations.</li>
+<li>The diagonal \(D\) itself can be computed quickly by tensor contraction, without building the matrix.</li>
+</ul>
+<p>The convergence criterion is \(\|r\|^2\) below a threshold. Energy error and residual are related by \(|\theta-\lambda|\lesssim\|r\|^2/\delta\), where \(\delta\) is the gap to the next eigenvalue. So a Davidson threshold of \(10^{-10}\) gives an energy error far smaller than the DMRG truncation error; it is not the bottleneck.</p>
+<p class="sub">In block2: <code>thrds</code> is the per-sweep list of Davidson thresholds; with several roots, <code>nroots</code> solves for several eigenpairs in one subspace (state averaging).</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="m8">
+<div class="wrap cols">
+<div>
+<h3>Derivation 8 · The quantum chemistry MPO: left-right splitting and the NC/CN partition</h3>
+<p>At bond \(k\), split the orbitals into a left set \(\mathcal L\) (\(k\) of them) and a right set \(\mathcal R\). Classify every Hamiltonian term by which side its four indices fall on. For two-body terms, "how many indices are on the left" gives five classes, 0 through 4. The key one is 2-2:</p>
+<p>$$\sum_{i,j\in\mathcal L}\;\sum_{k,l\in\mathcal R}v_{ijkl}\,a_i^\dagger a_j^\dagger a_k a_l=\sum_{i,j\in\mathcal L}a_i^\dagger a_j^\dagger\;\hat P_{ij},\qquad \hat P_{ij}=\sum_{k,l\in\mathcal R}v_{ijkl}\,a_ka_l$$</p>
+<p>\(\hat P_{ij}\) is a <b>complementary operator</b>: it pre-absorbs a double sum on the right into one right operator labelled by left indices. Similarly \(\hat Q_{ij}=\sum_{kl\in\mathcal R}v_{ikjl}a_k^\dagger a_l\) handles \(a^\dagger a\otimes a^\dagger a\) terms, and the 3-1 and 1-3 classes use \(\hat S_i\) (three right indices absorbed into one).</p>
+<p>So \(\hat H\) becomes a finite sum of "left operator ⊗ right operator":</p>
+<p>$$\hat H=\hat H_{\mathcal L}\otimes\hat 1+\hat 1\otimes\hat H_{\mathcal R}+\sum_{i\in\mathcal L}\big(a_i^\dagger\otimes\hat S_i+\text{h.c.}\big)+\sum_{ij\in\mathcal L}\big(\hat A_{ij}\otimes\hat P_{ij}+\text{h.c.}\big)+\sum_{ij\in\mathcal L}\hat B_{ij}\otimes\hat Q_{ij}$$</p>
+<p>where \(\hat A_{ij}=a_i^\dagger a_j^\dagger\) and \(\hat B_{ij}=a_i^\dagger a_j\) are <b>normal operators</b>. The number of terms in this sum is the MPO bond dimension \(D_k\) at that bond.</p>
+</div>
+<div>
+<h3>Why the MPO bond dimension is \(O(K^2)\)</h3>
+<p>The sum above labels two-body operators by left index pairs \((i,j)\): \(\sim k^2\) terms. Symmetrically, one can label them by right index pairs (complementary operators on the left): \(\sim(K-k)^2\) terms. The first is the NC partition (normal left, complementary right), the second CN.</p>
+<p>$$D_k\approx c\cdot\min\big(k^2,(K-k)^2\big)+O(K)$$</p>
+<p>block2's default "conventional" scheme switches from NC to CN near the middle, so the largest bond dimension sits in the middle at about \(c\,(K/2)^2\), giving \(D=O(K^2)\). Chan et al. (2016) showed this is exactly what the traditional DMRG operator distribution looks like when written as an MPO<sup><a href="#s7">7</a></sup>.</p>
+<h3>My measurement</h3>
+<div class="bars" id="mpoD"></div>
+<p class="sub">Random symmetric integrals, SZ mode, symbolic MPO; I read the number of right-operator names on each bond as the bond dimension. The ratio of the largest bond dimension to \(K^2\) falls from 2.5 to 2.1 and levels off, consistent with \(O(K^2)\).</p>
+<p class="sub">In block2: <code>algo_type</code> in <code>get_qc_mpo</code> selects the construction; NC, CN and conventional are the three partitions listed in the README.</p>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="m9">
+<div class="wrap cols">
+<div>
+<h3>Derivation 9 · Scaling of time and memory</h3>
+<p>Counting the cost of one sweep (\(K\) sites) term by term:</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>Step</th><th>Per site</th><th>Per sweep</th></tr></thead>
+<tbody>
+<tr><td>\(H_{\text{eff}}c\) (each Davidson iteration)</td><td>\(O(K^2)\) terms, each an \(M\times M\) matrix product \(O(M^3)\): \(O(K^2M^3)\)</td><td>\(O(K^3M^3)\)</td></tr>
+<tr><td>Update normal operators</td><td>\(O(K^2)\) of them, each transformed in \(O(M^3)\)</td><td>\(O(K^3M^3)\)</td></tr>
+<tr><td>Build complementary operators \(\hat P_{ij},\hat Q_{ij}\)</td><td>\(O(K^2)\) of them, each accumulating \(O(K)\) new-site contributions at \(O(M^2)\): \(O(K^3M^2)\)</td><td>\(O(K^4M^2)\)</td></tr>
+<tr><td>Store all renormalized operators</td><td>\(O(K^2)\) matrices of size \(M\times M\)</td><td>memory \(O(K^2M^2)\)</td></tr>
+</tbody></table></div>
+<p>Total: \(O(K^3M^3)+O(K^4M^2)\) time and \(O(K^2M^2)\) memory, matching Chan and Head-Gordon (2002)<sup><a href="#s8">8</a></sup>.</p>
+</div>
+<div>
+<h3>A feel for the numbers</h3>
+<p>\(K=100\), \(M=4000\): memory \(K^2M^2\times8\) bytes \(\approx1.3\times10^{12}\) bytes, on the order of 1.3 TB (before the savings from symmetry block-sparsity). That is why the 2021 paper had to distribute integrals and operators over many nodes: benzene's largest MPO bond dimension is 5996, so \(P_{\text{hamil}}\ge10\) is needed to keep each node under 384 GB<sup><a href="#s4">4</a></sup>.</p>
+<p>In time, \(M^3\) dominates: doubling \(M\) should cost about 8×. In the reverse sweeps of example 5 (4 sweeps each, Fiedler ordering) I measured M=200 at 2.6 s, M=400 at 6.6 s and M=800 at 11.1 s: doubling cost only 1.7 to 2.5 times, far below 8. The reason is the same as in derivation 4: block sparsity keeps the actual blocks much smaller than M, and fixed overheads take a sizeable share in a small system.</p>
+<p><b>The algebra behind parallelism:</b> the sum in derivation 8 is a pile of independent "left ⊗ right" products, naturally split across processes. The 2021 paper goes further and distributes \(\hat H=\sum_p\hat H^{(p)}\) by orbital pairs over \(P\) processes; each keeps only its own complementary operators and a single sum-reduction follows each Davidson \(H_{\text{eff}}c\), cutting communication from \(O(M^2K^2)\) to \(O(M^2K)\)<sup><a href="#s4">4</a></sup>.</p>
+<p class="sub">In block2: <code>stack_mem</code> is the memory for these renormalized operators; <code>n_threads</code> and the number of MPI processes are the shared-memory and distributed levels.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="m10">
+<div class="wrap cols">
+<div>
+<h3>Derivation 10 · SU(2) spin adaptation and the Wigner-Eckart theorem</h3>
+<p>The non-relativistic \(\hat H\) commutes with the total spin operators, so the ground state is an eigenstate of \(\hat S^2\), and the \(2S+1\) components \(M_S\) of a multiplet are degenerate and related by Clebsch-Gordan coefficients. SZ mode stores all \(2S+1\) components; SU2 mode stores one.</p>
+<p><b>Wigner-Eckart theorem:</b> for an irreducible tensor operator \(\hat T^{(k)}_q\) of rank \(k\),</p>
+<p>$$\langle j\,m|\hat T^{(k)}_q|j'\,m'\rangle=\langle j'\,m';\,k\,q\,|\,j\,m\rangle\;\langle j\|\hat T^{(k)}\|j'\rangle$$</p>
+<p>The first factor is a purely geometric CG coefficient; the second is a reduced matrix element independent of \(m,m',q\) (conventions differ by a factor \(\sqrt{2j+1}\) in normalizing it; for block2's convention see <code>clebsch_gordan.hpp</code>). So each operator needs only its reduced matrix elements.</p>
+<p><b>How much it saves:</b> the \(M\) "multiplets" on a bond correspond to \(\sum_S(2S+1)\,m_S\) states in SZ language. So at the same \(M\), SU2 represents more states than SZ; the literature often says an SU2 \(M\) is worth roughly 3 to 4 times an SZ \(M\). I did not measure this ratio myself.</p>
+</div>
+<div>
+<h3>Example: the \(\sqrt2\) in the hopping term</h3>
+<p>The creation operator \(a_{p\sigma}^\dagger\) is a rank-1/2 tensor operator, but the annihilator \(a_{p\sigma}\) is not (it transforms in the conjugate representation). First define the "time-reversed" annihilator \(\tilde a_{p,\mu}=(-1)^{1/2-\mu}a_{p,-\mu}\), which is a rank-1/2 tensor. Couple two rank-1/2 tensors to rank 0:</p>
+<p>$$\big[a_p^\dagger\otimes\tilde a_q\big]^{(0)}=\sum_{m=\pm1/2}\langle\tfrac12\,m;\tfrac12\,{-m}|0\,0\rangle\;a_{pm}^\dagger\,\tilde a_{q,-m}$$</p>
+<p>Substitute \(\langle\tfrac12 m;\tfrac12{-m}|00\rangle=(-1)^{1/2-m}/\sqrt2\) and \(\tilde a_{q,-m}=(-1)^{1/2+m}a_{qm}\). The product of the two phases is \((-1)^{(1/2-m)+(1/2+m)}=(-1)^1=-1\) for both values of \(m\), so</p>
+<p>$$\big[a_p^\dagger\otimes\tilde a_q\big]^{(0)}=-\frac{1}{\sqrt2}\sum_m a_{pm}^\dagger a_{qm}\quad\Longrightarrow\quad\sum_\sigma a_{p\sigma}^\dagger a_{q\sigma}=-\sqrt2\,\big[a_p^\dagger\otimes\tilde a_q\big]^{(0)}$$</p>
+<p>With the other common phase \(\tilde a_{p,\mu}=(-1)^{1/2+\mu}a_{p,-\mu}\), the product of phases becomes \((-1)^{1-2m}=+1\) and the result is \(+\sqrt2\). So the size \(\sqrt2\) comes from the CG coefficient and the sign is just a phase convention.</p>
+<p>block2's Hubbard tutorial writes <code>b.add_term("(C+D)0", …, np.sqrt(2) * -t)</code>: the coefficient is exactly \(\sqrt2\), consistent with this derivation. In example 2 I checked that SU2 and SZ give the same result (−6.225634144676 vs −6.225634144662).</p>
+<p class="sub">The coefficient \(-\sqrt3/2\) of <code>"(T+T)0"</code> in the Heisenberg example likewise comes from coupling two rank-1 tensors to rank 0, but its exact value also depends on block2's normalization of <code>T</code>, which I did not derive term by term.</p>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="m11">
+<div class="wrap cols">
+<div>
+<h3>Derivation 11 · Noise and extrapolation</h3>
+<p><b>Why noise is needed:</b> two-site DMRG can only optimize within the quantum-number sectors that \(\Theta\) has already "explored". If the initial MPS lacks some quantum-number block on a bond, the variational step can never bring it back. White's 2005 perturbative noise adds to the density matrix the components generated by the Hamiltonian<sup><a href="#s25">25</a></sup>:</p>
+<p>$$\rho_A=\mathrm{Tr}_B|\Theta\rangle\langle\Theta|+\alpha\sum_{a}\mathrm{Tr}_B\,\hat O_a|\Theta\rangle\langle\Theta|\hat O_a^\dagger$$</p>
+<p>\(\hat O_a\) are left-block operators (from the left-side MPO terms), and \(\alpha\) is the number in the <code>noises</code> list. It mixes states missing along \(\hat H|\Psi\rangle\) into the kept space; late sweeps drop \(\alpha\) to 0 to restore variationality.</p>
+</div>
+<div>
+<h3>Why the energy error is proportional to DW</h3>
+<p>Let the exact ground state be \(|\Psi_0\rangle\) and the truncated state \(|\tilde\Psi\rangle=|\Psi_0\rangle+|\delta\rangle\) with \(\||\delta\rangle\|^2=O(\varepsilon_{\text{DW}})\) (derivation 3). The Rayleigh quotient is stationary at an eigenstate, so the first-order term vanishes:</p>
+<p>$$E[\tilde\Psi]-E_0=\frac{\langle\delta|\hat H-E_0|\delta\rangle}{\langle\tilde\Psi|\tilde\Psi\rangle}=O\big(\|\delta\|^2\big)=O(\varepsilon_{\text{DW}})$$</p>
+<p>So for small DW, \(E(M)\approx E_{\text{exact}}+a\,\varepsilon_{\text{DW}}(M)\); a linear fit of \((\varepsilon_{\text{DW}},E)\) gives the extrapolated energy as the intercept. This is only an asymptotic relation: when DW is large, higher-order terms matter, which is why my test found that "extrapolating with 5 points was off by 1.35 mEh".</p>
+<p>A common practice estimates the extrapolation error as some fraction of the gap between the extrapolated value and the best variational energy; it is only a rule of thumb without rigorous basis.</p>
+<p class="sub">In block2: reverse sweeps use decreasing <code>bond_dims</code> with <code>noises=[0]</code>, and after each block <code>get_dmrg_results()</code> gives the last sweep's DW and energy, as in example 6.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="m12">
+<div class="wrap cols">
+<div>
+<h3>Derivation 12 · Orbital entropy and mutual information</h3>
+<p>The reduced density matrix \(\rho_i\) of one spatial orbital \(i\) is \(4\times4\) (empty, α, β, double). Because \(\hat N\) and \(\hat S_z\) are conserved, it is diagonal in the occupation basis, with entries</p>
+<p>$$\omega_1=\langle(1-\hat n_{i\alpha})(1-\hat n_{i\beta})\rangle,\;\omega_2=\langle\hat n_{i\alpha}(1-\hat n_{i\beta})\rangle,\;\omega_3=\langle(1-\hat n_{i\alpha})\hat n_{i\beta}\rangle,\;\omega_4=\langle\hat n_{i\alpha}\hat n_{i\beta}\rangle$$</p>
+<p>The one-orbital entropy is \(s_i=-\sum_\alpha\omega_\alpha\ln\omega_\alpha\), at most \(\ln4\approx1.386\). The two-orbital entropy \(s_{ij}\) comes from the \(16\times16\) two-orbital reduced density matrix, and the mutual information is</p>
+<p>$$I_{ij}=\tfrac12\,(s_i+s_j-s_{ij})(1-\delta_{ij})$$</p>
+<p>For N₂ stretched to 2.2 Å, my largest one-orbital entropy was 1.30, close to \(\ln4\): those orbitals are almost a uniform mixture of the four occupations, direct evidence of strong correlation.</p>
+<p class="sub">In block2: <code>get_orbital_entropies(ket, orb_type=1 or 2)</code>, currently only for non-spin-adapted MPS (SZ, SGF); the <code>minfo</code> in the official tutorial is the \(I_{ij}\) formula above.</p>
+</div>
+<div>
+<h3>Fiedler ordering is a 1D embedding of a graph</h3>
+<p>We want positions \(x_i\) on a line such that strongly interacting orbitals sit close together. With interaction weights \(w_{ij}\) (block2 uses the absolute exchange integrals \(|(ij|ji)|\), or the mutual information \(I_{ij}\)), minimize</p>
+<p>$$f(x)=\sum_{i,j}w_{ij}(x_i-x_j)^2=2\,x^{\mathsf T}\mathcal L\,x,\qquad \mathcal L=\mathrm{diag}\Big(\sum_jw_{ij}\Big)-W$$</p>
+<p>\(\mathcal L\) is the graph Laplacian. To exclude the trivial solution, impose \(\sum_ix_i=0\) (orthogonal to the constant vector, which is the zero eigenvector of \(\mathcal L\)) and \(\sum_ix_i^2=1\). By minimality of the Rayleigh quotient, the optimal \(x\) is the eigenvector of the second-smallest eigenvalue of \(\mathcal L\), the Fiedler vector. Sorting orbitals by its components gives the ordering.</p>
+<p>This is a continuous relaxation: the real problem is a discrete optimization over \(K!\) permutations and is NP-hard. That is why block2 also offers a genetic algorithm to search near the Fiedler result.</p>
+<p class="sub">In block2: <code>driver.orbital_reordering(h1e, g2e)</code> (Fiedler); in the main text it reduced the error at M=400 about 70-fold.</p>
+</div>
+</div>
+</section>

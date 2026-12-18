@@ -1,0 +1,185 @@
+<section class="band" id="cmp">
+<div class="wrap">
+<h2>Comparison with other DMRG programs</h2>
+<p class="narrow">This is a qualitative comparison based on each program's papers or repository; I did not benchmark them on the same machine, so there are no "who is how much faster" numbers.</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>Program</th><th>Language</th><th>Focus</th><th>Strengths</th><th>Relation to block2</th></tr></thead>
+<tbody>
+<tr><td><b>block2</b></td><td>C++ / Python</td><td>mainly quantum chemistry, also lattice models</td><td>broadest feature set; SU2; five-level MPI+OpenMP parallelism; PySCF/OpenMolcas/Forte interfaces</td><td>—</td></tr>
+<tr><td>StackBlock</td><td>C++</td><td>quantum chemistry</td><td>classic renormalized-operator implementation, spin-adapted</td><td>predecessor; block2 reads its input and can convert MPS both ways<sup><a href="#s1">1</a></sup></td></tr>
+<tr><td>pyblock3</td><td>Python</td><td>teaching and prototyping</td><td>exact block-sparse MPS/MPO algebra, simple code</td><td>simplified implementation by the same author; no SU2, so only non-spin-adapted objects convert<sup><a href="#s3">3</a></sup></td></tr>
+<tr><td>CheMPS2</td><td>C++</td><td>quantum chemistry</td><td>early open-source spin-adapted DMRG with DMRG-CASSCF and CASPT2<sup><a href="#s13">13</a></sup></td><td>fewer features than block2</td></tr>
+<tr><td>QCMaquis</td><td>C++17</td><td>quantum chemistry</td><td>MPO framework with SU(2); deep OpenMolcas integration (gradients, MPS-SI, NEVPT2); vibrational DMRG; BSD-3 license<sup><a href="#s14">14</a></sup></td><td>closest peer, ecosystem centred on OpenMolcas</td></tr>
+<tr><td>ITensor</td><td>Julia (earlier C++)</td><td>general tensor networks</td><td>condensed-matter models, automatic quantum numbers, elegant API<sup><a href="#s15">15</a></sup></td><td>not optimized for ab initio Hamiltonians</td></tr>
+<tr><td>TeNPy</td><td>Python</td><td>general tensor networks</td><td>iDMRG, TEBD, infinite systems, teaching-friendly<sup><a href="#s16">16</a></sup></td><td>same as above</td></tr>
+</tbody></table></div>
+
+<div class="cols">
+<div>
+<h3>GPU status: no GPU code in the block2 main repository</h3>
+<p>I searched <code>src/</code>, <code>pyblock2/</code> and <code>CMakeLists.txt</code> for CUDA, cuBLAS, HIP and SYCL and found nothing; the 2023 paper mentions GPU DMRG only as a cited reference<sup><a href="#s3">3</a></sup>. Representative GPU quantum chemistry DMRG work comes from other programs:</p>
+<ul>
+<li>Xiang, Jia, Fang and Zhendong Li: distributed multi-GPU DMRG reaching D=14000 for the nitrogenase P-cluster (114e,73o) on 48 A100 GPUs, about three times earlier CPU-only calculations<sup><a href="#s17">17</a></sup>.</li>
+<li>Menczer, Legeza et al.: spin-adapted DMRG sustaining 246 TFLOPS on a single DGX-H100, 80× faster than an OpenMP implementation on a 128-core CPU, for FeMoco (113e,76o) and cytochrome P450 (63e,58o)<sup><a href="#s18">18</a></sup>.</li>
+</ul>
+</div>
+<div>
+<h3>How to choose</h3>
+<ul>
+<li>Molecules and active spaces, working with PySCF: <b>block2</b>.</li>
+<li>Your group's whole workflow is in OpenMolcas: QCMaquis or block2's OpenMolcas interface.</li>
+<li>Learning condensed-matter models, infinite systems or TEBD: TeNPy or ITensor.</li>
+<li>Want to understand every line of a DMRG code: read pyblock3 first, then come back to block2.</li>
+<li>Need very large M on GPUs: not block2's strength at present.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band blue" id="limits">
+<div class="wrap">
+<h2>Limitations and pitfalls</h2>
+<div class="cols">
+<ul>
+<li><b>Orbital entropies fail in SU2 mode.</b> Calling <code>get_orbital_entropies</code> on an SU2-mode MPS in 0.5.4 throws <code>TypeError: int() argument must be ... not 'list'</code>, which does not explain the cause. The paper states that orbital mutual information currently supports only non-spin-adapted MPS<sup><a href="#s3">3</a></sup>; switching to SZ mode (or <code>mps_change_to_sz</code> first) works, giving a largest one-orbital entropy of 1.30 for N₂ at 2.2 Å.</li>
+<li><b>The Python driver does not reorder orbitals by default.</b> See above; the error can differ by two orders of magnitude.</li>
+<li><b>Install only one of block2 and block2-mpi.</b> The docs warn that plain <code>block2</code> under multi-process <code>mpirun</code> gives wrong results<sup><a href="#s20">20</a></sup>.</li>
+<li><b>Give it enough memory by hand.</b> <code>stack_mem</code> defaults to 1 GB; put the scratch directory on fast storage and give each parallel job its own<sup><a href="#s2">2</a></sup>.</li>
+</ul>
+<ul>
+<li><b>The DMRG-SCF plugin is awkward to install.</b> <code>pyscf/dmrgscf</code> installs from GitHub and needs a hand-made <code>settings.py</code><sup><a href="#s20">20</a></sup>; my in-process solver above is a lighter alternative.</li>
+<li><b>Exact MPS/MPO algebra is memory-hungry</b> and mainly for model systems and benchmarks; most algebra is done approximately by fitting<sup><a href="#s3">3</a></sup>.</li>
+<li><b>NPDMs are practical only up to about 4th order,</b> and Harmonic Davidson is unstable for dense spectra<sup><a href="#s3">3</a></sup>.</li>
+<li><b>Scattered documentation:</b> many features have examples only in Jupyter tutorials or <code>main_test</code> inputs, and the API docs are incomplete.</li>
+<li><b>Limits of DMRG itself:</b> it excels at static correlation; dynamic correlation needs NEVPT2, MRCI and similar post-processing, and total-energy accuracy in large bases is still limited by what lies outside the active space.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band" id="path">
+<div class="wrap cols">
+<div>
+<h2>Learning path: about six weeks</h2>
+<ol class="steps">
+<li><b>Week 1, second quantization and FCI:</b> compute FCI for H₂ and H₄ with PySCF by hand and get clear on \(h_{pq}\), \(v_{pqrs}\) and FCIDUMP.</li>
+<li><b>Week 2, MPS basics:</b> read sections 4–6 of Schollwöck's review<sup><a href="#s23">23</a></sup>, and write your own TT-SVD in numpy to split a small vector into an MPS and rebuild it.</li>
+<li><b>Week 3, the DMRG algorithm:</b> read the Chan and Sharma review<sup><a href="#s24">24</a></sup> and the 2016 MPO paper by Chan et al.<sup><a href="#s7">7</a></sup>; run block2's Hubbard and Heisenberg tutorials and vary \(U\), \(L\) and \(M\) to watch the energy and entanglement entropy.</li>
+<li><b>Week 4, molecules:</b> run examples 1, 5 and 6 on this page to reproduce the "ordering + extrapolation" findings; plot the N₂ dissociation curve and compare RHF, CCSD(T) and DMRG.</li>
+<li><b>Week 5, active-space methods:</b> do CASSCF with example 7, then try DMRG-sc-NEVPT2; pick active spaces with PySCF's AVAS.</li>
+<li><b>Week 6, read the source:</b> follow <code>dmrg()</code> in <code>pyblock2/driver/core.py</code> down to <code>src/dmrg/sweep_algorithm.hpp</code>; read <code>parallel_rule.hpp</code> alongside the 2021 parallel paper<sup><a href="#s4">4</a></sup>.</li>
+</ol>
+</div>
+<div>
+<h3>Suggested reading order</h3>
+<ol class="src">
+<li>White 1992, the original DMRG paper<sup><a href="#s22">22</a></sup></li>
+<li>Schollwöck 2011, DMRG in the age of MPS<sup><a href="#s23">23</a></sup></li>
+<li>Chan &amp; Sharma 2011, DMRG in quantum chemistry<sup><a href="#s24">24</a></sup></li>
+<li>Olivares-Amaya et al. 2015, ab initio DMRG in practice<sup><a href="#s10">10</a></sup> (ordering, extrapolation, parameter choice)</li>
+<li>Chan et al. 2016, MPOs and ab initio DMRG<sup><a href="#s7">7</a></sup></li>
+<li>Zhai &amp; Chan 2021, low-communication parallel DMRG<sup><a href="#s4">4</a></sup></li>
+<li>Zhai et al. 2023, the block2 software paper<sup><a href="#s3">3</a></sup></li>
+</ol>
+<p class="sub">Official tutorials start at <a href="https://block2.readthedocs.io/en/latest/tutorial/qc-hamiltonians.html">Quantum Chemistry Hamiltonians</a>; every notebook has a Colab button. Scripts for realistic systems are in <a href="https://github.com/hczhai/block2-example-data/tree/master/00-HC">block2-example-data</a>.</p>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="you">
+<div class="wrap">
+<h2>How you can use it, and how to contribute</h2>
+<div class="cols">
+<div>
+<h3>With your DFT-to-ML force field plan</h3>
+<ul>
+<li><b>Reference energies for "hard" structures.</b> Transition-metal oxides in battery cathodes, metal centres in CO₂ activation and bond-breaking transition states can carry large DFT errors. Pick a few dozen representative cluster models and compute references with DMRG-CASSCF + NEVPT2 to check whether your DFT functional is the right choice.</li>
+<li><b>Δ-learning rather than direct training.</b> DMRG is too expensive for thousands of training points. More realistic is a small model that learns the correction \(E_{\text{DMRG}}-E_{\text{DFT}}\), layered on top of a DFT-level MLIP.</li>
+<li><b>1PDM and orbital entropies as diagnostics.</b> The further natural occupations stray from 2 and 0 and the larger the orbital entropies, the more "multireference" a structure is and the more cautious you should be with its DFT label. This can become an automatic filter.</li>
+</ul>
+<h3>With your teaching projects</h3>
+<ul>
+<li>Orbital Lab could gain a page that uses block2 to compute one-orbital entropies of a small transition-metal complex, visualizing "which d orbitals are strongly correlated".</li>
+<li>open-chem-index could list block2, tagged with its place in the comparison table above.</li>
+</ul>
+</div>
+<div>
+<h3>Good first pull requests</h3>
+<ol class="steps">
+<li><b>Better error message:</b> when <code>get_orbital_entropies</code> is called in SU2 mode, raise a clear <code>NotImplementedError</code> that suggests converting to SZ. A small change you can test, a good first PR. Search existing issues before submitting.</li>
+<li><b>A driver-level CASSCF solver example:</b> turn example 7 into documentation or a small tool under <code>pyblock2/_pyscf/mcscf</code>, solving the awkward dmrgscf plugin install. Ask the maintainers in Discussions first whether they want it.</li>
+<li><b>Chinese-language tutorial:</b> translate the qc-hamiltonians tutorial into Chinese and add the "ordering + extrapolation" comparison.</li>
+<li><b>Benchmark notebook:</b> N₂, C₂ and Cr₂ dissociation curves comparing CCSD(T), DMRG and FCI, with regression tests in the pytest style of <code>pyblock2/unit_test</code>.</li>
+</ol>
+<p class="sub">A note: the main repository's CI builds on several platforms and C++ changes compile slowly; starting from the Python driver layer is more practical.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="gloss">
+<div class="wrap">
+<h2>Glossary</h2>
+<p class="sub">In order of appearance. English terms follow the block2 documentation and papers.</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>English</th><th>中文</th><th>One-line explanation</th></tr></thead>
+<tbody id="gl"></tbody>
+</table></div>
+</div>
+</section>
+
+<section class="band" id="src">
+<div class="wrap">
+<h2>Sources and verification notes</h2>
+<div class="cols">
+<div>
+<h3>What I verified</h3>
+<ul>
+<li>Repository code, README, docs sources and CITATIONS.bib: read one by one after cloning master (f38caa1).</li>
+<li>The 2021 parallel paper and the 2023 software paper: read summaries of the full arXiv texts; Table II and Table III numbers are taken directly from the paper.</li>
+<li>Every number in the 7 examples and the 3 chemistry cases: obtained by actually running them for this report.</li>
+<li>The GPU papers, CheMPS2 and QCMaquis: read their arXiv abstract pages or repository pages.</li>
+</ul>
+<h3>Not fully verified, or worth noting</h3>
+<ul>
+<li>"About 200,000 lines" is the paper's figure; I counted about 180,000, possibly under a different counting convention.</li>
+<li>The main QCMaquis citation (Szenes et al., J. Phys. Chem. A 2025, 129, 7549) comes from its repository description; I did not open the paper itself.</li>
+<li>For the two GPU papers I read only the arXiv abstract pages and did not check publication details.</li>
+<li>I did not check the licenses of ITensor, TeNPy and CheMPS2, so the table does not list them.</li>
+<li>The license reading follows the source file headers and is not legal advice.</li>
+<li>Not run: the MPI build, time evolution, Green's functions, NEVPT2, SOC, genetic-algorithm ordering.</li>
+</ul>
+</div>
+<ol class="src">
+<li id="s1">block2-preview repository README: <a href="https://github.com/block-hczhai/block2-preview">github.com/block-hczhai/block2-preview</a></li>
+<li id="s2">Official block2 documentation: <a href="https://block2.readthedocs.io/en/latest/">block2.readthedocs.io</a></li>
+<li id="s3">H. Zhai, H. R. Larsson, S. Lee, Z.-H. Cui et al., G. K.-L. Chan. Block2: A comprehensive open source framework… <i>J. Chem. Phys.</i> 159, 234801 (2023). <a href="https://doi.org/10.1063/5.0180424">doi:10.1063/5.0180424</a> · <a href="https://arxiv.org/abs/2310.03920v2">arXiv:2310.03920</a></li>
+<li id="s4">H. Zhai, G. K.-L. Chan. Low communication high performance ab initio DMRG algorithms. <i>J. Chem. Phys.</i> 154, 224116 (2021). <a href="https://doi.org/10.1063/5.0050902">doi:10.1063/5.0050902</a> · <a href="https://arxiv.org/pdf/2103.09976">arXiv:2103.09976</a></li>
+<li id="s5">H. R. Larsson, H. Zhai, K. Gunst, G. K.-L. Chan. Matrix product states with large sites. <i>JCTC</i> 18, 749 (2022). <a href="https://doi.org/10.1021/acs.jctc.1c00957">doi:10.1021/acs.jctc.1c00957</a></li>
+<li id="s6">H. Zhai, G. K.-L. Chan. One- vs two-step spin–orbit coupling DMRG. <i>J. Chem. Phys.</i> 157, 164108 (2022). <a href="https://doi.org/10.1063/5.0107805">doi:10.1063/5.0107805</a></li>
+<li id="s7">G. K.-L. Chan et al. Matrix product operators, matrix product states, and ab initio DMRG algorithms. <i>J. Chem. Phys.</i> 145, 014102 (2016). <a href="https://doi.org/10.1063/1.4955108">doi:10.1063/1.4955108</a></li>
+<li id="s8">G. K.-L. Chan, M. Head-Gordon. Highly correlated calculations with a polynomial cost algorithm. <i>J. Chem. Phys.</i> 116, 4462 (2002). <a href="https://doi.org/10.1063/1.1449459">doi:10.1063/1.1449459</a></li>
+<li id="s9">S. Sharma, G. K.-L. Chan. Spin-adapted DMRG algorithms for quantum chemistry. <i>J. Chem. Phys.</i> 136, 124121 (2012). <a href="https://doi.org/10.1063/1.3695642">doi:10.1063/1.3695642</a></li>
+<li id="s10">R. Olivares-Amaya et al. The ab-initio DMRG in practice. <i>J. Chem. Phys.</i> 142, 034102 (2015). <a href="https://doi.org/10.1063/1.4905329">doi:10.1063/1.4905329</a></li>
+<li id="s11">J. Ren, W. Li, T. Jiang, Z. Shuai. Optimal construction of MPOs using bipartite graph theory. <i>J. Chem. Phys.</i> 153, 084118 (2020). <a href="https://doi.org/10.1063/5.0018149">doi:10.1063/5.0018149</a></li>
+<li id="s12">E. M. Stoudenmire, S. R. White. Real-space parallel DMRG. <i>Phys. Rev. B</i> 87, 155137 (2013). <a href="https://doi.org/10.1103/PhysRevB.87.155137">doi:10.1103/PhysRevB.87.155137</a></li>
+<li id="s13">S. Wouters, W. Poelmans, P. W. Ayers, D. Van Neck. CheMPS2. <a href="https://doi.org/10.1016/j.cpc.2014.01.019">doi:10.1016/j.cpc.2014.01.019</a> · <a href="https://arxiv.org/abs/1312.2415">arXiv:1312.2415</a></li>
+<li id="s14">QCMaquis repository: <a href="https://github.com/qcscine/qcmaquis">github.com/qcscine/qcmaquis</a></li>
+<li id="s15">M. Fishman, S. R. White, E. M. Stoudenmire. The ITensor software library. <a href="https://arxiv.org/abs/2007.14822">arXiv:2007.14822</a> · <a href="https://scipost.org/SciPostPhysCodeb.4/pdf">SciPost Phys. Codebases 4</a></li>
+<li id="s16">J. Hauschild, F. Pollmann. Tensor Network Python (TeNPy). <a href="https://arxiv.org/pdf/1805.00055">arXiv:1805.00055</a></li>
+<li id="s17">C. Xiang, W. Jia, W.-H. Fang, Z. Li. Distributed multi-GPU ab initio DMRG… P-cluster of nitrogenase. <a href="https://arxiv.org/abs/2311.02854v2">arXiv:2311.02854</a></li>
+<li id="s18">A. Menczer et al., Ö. Legeza. DMRG achieving a quarter petaFLOPS on a single DGX-H100 node. <a href="https://arxiv.org/abs/2407.07411v1">arXiv:2407.07411</a></li>
+<li id="s19">PyPI: <a href="https://pypi.org/project/block2">pypi.org/project/block2</a></li>
+<li id="s20">block2 docs, DMRGSCF (PySCF): <a href="https://block2.readthedocs.io/en/latest/user/dmrg-scf.html">user/dmrg-scf</a></li>
+<li id="s21">pyscf/dmrgscf plugin: <a href="https://github.com/pyscf/dmrgscf">github.com/pyscf/dmrgscf</a></li>
+<li id="s22">S. R. White. Density matrix formulation for quantum renormalization groups. <i>Phys. Rev. Lett.</i> 69, 2863 (1992). <a href="https://doi.org/10.1103/PhysRevLett.69.2863">doi:10.1103/PhysRevLett.69.2863</a></li>
+<li id="s23">U. Schollwöck. The DMRG in the age of matrix product states. <i>Ann. Phys.</i> 326, 96 (2011). <a href="https://doi.org/10.1016/j.aop.2010.09.012">doi:10.1016/j.aop.2010.09.012</a></li>
+<li id="s24">G. K.-L. Chan, S. Sharma. The DMRG in quantum chemistry. <i>Annu. Rev. Phys. Chem.</i> 62, 465 (2011). <a href="https://doi.org/10.1146/annurev-physchem-032210-103338">doi:10.1146/annurev-physchem-032210-103338</a></li>
+<li id="s25">S. R. White. Density matrix renormalization group algorithms with a single center site. <i>Phys. Rev. B</i> 72, 180403 (2005). <a href="https://doi.org/10.1103/PhysRevB.72.180403">doi:10.1103/PhysRevB.72.180403</a></li>
+<li id="s26">H. R. Larsson, H. Zhai, C. J. Umrigar, G. K.-L. Chan. The chromium dimer: closing a chapter of quantum chemistry. <a href="https://web3.arxiv.org/pdf/2206.10738">arXiv:2206.10738</a> · <a href="https://authors.library.caltech.edu/records/87q26-t3445/preview/ja2c06357.pdf">Caltech archive PDF</a></li>
+</ol>
+</div>
+<p class="sub">Written December 18, 2026, based on block2 0.5.4 and repository master f38caa1.</p>
+</div>
+</section>

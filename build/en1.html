@@ -1,0 +1,267 @@
+<header class="band">
+<div class="wrap hero">
+<div>
+<p class="sub">Subject: GitHub repository block-hczhai/block2-preview (block2 0.5.4, master commit f38caa1, 2026-12-03)</p>
+<h1>block2: strongly correlated quantum chemistry as a DMRG toolkit you can pip install</h1>
+<p class="lede">Bottom line: block2 is one of the most complete open-source DMRG frameworks for quantum chemistry. A high-performance C++ core sits under a Python driver that chains PySCF integrals, MPO construction and sweeps into a dozen lines of code. I installed it on a 4-core cloud machine and ran 7 examples; every one matched exact FCI or the official reference value.</p>
+<p>The two points most useful to you: first, use it as an active-space solver for CASCI/CASSCF and learn its three knobs, bond dimension M, orbital ordering and extrapolation; second, its value for ML force fields is high-accuracy reference energies for a small number of strongly correlated structures, not mass-producing training data.</p>
+<div class="figs">
+<div class="fig"><b>7 / 7</b><span>examples matched exact or official values, largest deviation 1.2×10⁻⁸ Eh</span></div>
+<div class="fig"><b>~180k lines</b><span>about 145k lines of C++ plus 38k lines of Python (my count of the current source)</span></div>
+<div class="fig"><b class="r">70×</b><span>reduction in energy error at the same M=400 after Fiedler orbital ordering (my measurement)</span></div>
+<div class="fig"><b>2800 cores</b><span>largest parallel run in the 2021 paper, benzene with 108 orbitals</span></div>
+</div>
+</div>
+
+<figure>
+<svg viewBox="0 0 640 400" role="img" aria-label="Matrix product state and matrix product operator: a chain of tensors stands for the orbitals, the bond dimension M between neighbours controls accuracy, a two-site sweep optimizes only the two middle tensors while the left and right environments are pre-contracted.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+<linearGradient id="gl" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#0b4f8a" stop-opacity=".16"/><stop offset="1" stop-color="#0b4f8a" stop-opacity=".02"/></linearGradient>
+</defs>
+<g fill="none" stroke="currentColor" stroke-width="1.4">
+<rect x="22" y="70" width="190" height="230" rx="14" fill="url(#gl)" stroke="var(--blue)" stroke-dasharray="5 4"/>
+<rect x="428" y="70" width="190" height="230" rx="14" fill="url(#gl)" stroke="var(--blue)" stroke-dasharray="5 4"/>
+<rect x="232" y="78" width="176" height="214" rx="16" fill="var(--red)" fill-opacity=".09" stroke="var(--red)" stroke-width="2"/>
+<line x1="60" y1="130" x2="580" y2="130"/>
+<line x1="60" y1="240" x2="580" y2="240"/>
+<g stroke-width="1.2">
+<line x1="60" y1="130" x2="60" y2="240"/><line x1="125" y1="130" x2="125" y2="240"/><line x1="190" y1="130" x2="190" y2="240"/>
+<line x1="275" y1="130" x2="275" y2="240"/><line x1="365" y1="130" x2="365" y2="240"/>
+<line x1="450" y1="130" x2="450" y2="240"/><line x1="515" y1="130" x2="515" y2="240"/><line x1="580" y1="130" x2="580" y2="240"/>
+</g>
+</g>
+<g stroke="currentColor" stroke-width="1.4">
+<g fill="var(--blue)"><circle cx="60" cy="130" r="15"/><circle cx="125" cy="130" r="15"/><circle cx="190" cy="130" r="15"/><circle cx="450" cy="130" r="15"/><circle cx="515" cy="130" r="15"/><circle cx="580" cy="130" r="15"/></g>
+<g fill="var(--red)"><circle cx="275" cy="130" r="19"/><circle cx="365" cy="130" r="19"/></g>
+<g fill="var(--bg)"><rect x="47" y="227" width="26" height="26" rx="3"/><rect x="112" y="227" width="26" height="26" rx="3"/><rect x="177" y="227" width="26" height="26" rx="3"/><rect x="262" y="227" width="26" height="26" rx="3"/><rect x="352" y="227" width="26" height="26" rx="3"/><rect x="437" y="227" width="26" height="26" rx="3"/><rect x="502" y="227" width="26" height="26" rx="3"/><rect x="567" y="227" width="26" height="26" rx="3"/></g>
+</g>
+<g font-family="Literata, serif" font-size="13" fill="currentColor" text-anchor="middle">
+<text x="60" y="275">φ₁</text><text x="125" y="275">φ₂</text><text x="190" y="275">φ₃</text><text x="275" y="275">φᵢ</text><text x="365" y="275">φᵢ₊₁</text><text x="450" y="275">…</text><text x="580" y="275">φ_K</text>
+<text x="320" y="122" fill="var(--red)" font-size="12.5">M</text>
+<text x="157" y="122" font-size="12.5">M</text><text x="482" y="122" font-size="12.5">M</text>
+<text x="117" y="92" fill="var(--blue)" font-size="13">left environment L</text>
+<text x="523" y="92" fill="var(--blue)" font-size="13">right environment R</text>
+<text x="320" y="318" fill="var(--red)" font-size="13.5">two-site block: solve Ĥ_eff ψ = E ψ, SVD-truncate to M</text>
+</g>
+<g font-family="Literata, serif" font-size="13" fill="currentColor">
+<line x1="600" y1="130" x2="620" y2="160" stroke="currentColor"/><text x="560" y="178" text-anchor="middle">MPS tensor A[n]</text>
+<line x1="593" y1="253" x2="612" y2="290" stroke="currentColor"/><text x="560" y="306" text-anchor="middle">MPO tensor W[n]</text>
+</g>
+<g stroke="var(--red)" stroke-width="2" fill="none" color="var(--red)"><path d="M250 350 H390" marker-end="url(#ar)"/></g>
+<text x="320" y="376" text-anchor="middle" font-family="Literata, serif" font-size="13" fill="currentColor">sweep: the active window moves left to right, then back</text>
+<g font-family="Literata, serif" font-size="13" fill="currentColor" text-anchor="middle"><text x="320" y="36" font-size="15" font-weight="600">Tensor network of ⟨Ψ|Ĥ|Ψ⟩: wavefunction on top, Hamiltonian below</text></g>
+</svg>
+<figcaption>The matrix product state (MPS, circles) turns each orbital φ into one tensor; the bond dimension M decides how much entanglement can be kept. The Hamiltonian is written as a matrix product operator (MPO, squares). DMRG optimizes only the two tensors in the red box at a time.</figcaption>
+</figure>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#bg">Background</a><a href="#why">Why DMRG</a><a href="#theory">Theory</a><a href="#math">Derivations</a><a href="#arch">Architecture</a><a href="#symm">Symmetry</a><a href="#mpo">MPO construction</a><a href="#par">Parallelism</a><a href="#feat">Features</a><a href="#install">Install</a><a href="#run">Examples</a><a href="#conv">Convergence</a><a href="#chem">Chemistry cases</a><a href="#cmp">Comparison</a><a href="#limits">Limitations</a><a href="#path">Learning path</a><a href="#you">For you</a><a href="#gloss">Glossary</a><a href="#src">Sources</a>
+</nav>
+
+<section class="band panel" id="bg">
+<div class="wrap">
+<h2>Background: twelve pieces you need to read DMRG</h2>
+<p class="narrow">This part starts from the basics of quantum chemistry and works up to tensor networks. Each piece notes which block2 parameter or feature it corresponds to. Skip the ones you already know.</p>
+<div class="scroll" style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px">
+<a class="tag" href="#bg1">1 Schrödinger equation and basis sets</a><a class="tag" href="#bg2">2 Hartree-Fock</a><a class="tag" href="#bg3">3 Second quantization</a><a class="tag" href="#bg4">4 Electron correlation</a><a class="tag" href="#bg5">5 CI and active spaces</a><a class="tag" href="#bg6">6 Multireference perturbation</a><a class="tag" href="#bg7">7 Spin and point groups</a><a class="tag" href="#bg8">8 SVD and entanglement</a><a class="tag" href="#bg9">9 Area law</a><a class="tag" href="#bg10">10 Tensor network notation</a><a class="tag" href="#bg11">11 Davidson algorithm</a><a class="tag" href="#bg12">12 Lattice models</a><a class="tag" href="#gloss">Glossary</a>
+</div>
+</div>
+</section>
+
+<section class="band" id="bg1">
+<div class="wrap cols">
+<div>
+<h3>1 · The electronic Schrödinger equation, Born-Oppenheimer and basis sets</h3>
+<p>The full molecular Hamiltonian contains electrons and nuclei. Nuclei are more than 1800 times heavier than electrons, so we first fix them (the Born-Oppenheimer approximation) and solve only the electronic part:</p>
+<p>$$\hat H_{\text{el}}=-\tfrac12\sum_i\nabla_i^2-\sum_{i,A}\frac{Z_A}{r_{iA}}+\sum_{i&lt;j}\frac{1}{r_{ij}}+\sum_{A&lt;B}\frac{Z_AZ_B}{R_{AB}}$$</p>
+<p>The four terms are electron kinetic energy, electron-nucleus attraction, electron-electron repulsion and nuclear repulsion (a constant). We use atomic units: 1 Hartree (Eh) = 27.2114 eV = 627.51 kcal/mol. Chemical accuracy is 1 kcal/mol, about 1.6 mEh.</p>
+<p>Each nuclear geometry gives one electronic energy \(E(\mathbf R)\); together they form the potential energy surface. <b>This is exactly what an ML force field fits</b>: DFT, CCSD(T) and DMRG are just ways of computing \(E(\mathbf R)\) at different accuracy and cost.</p>
+</div>
+<div>
+<h3>Basis sets: turning continuous functions into finite matrices</h3>
+<p>The wavefunction is expanded in a finite set of atom-centred Gaussian functions (the basis). This step fixes the number of orbitals \(K\).</p>
+<ul>
+<li><b>STO-3G:</b> minimal basis, one function per atomic orbital. N₂ has 10 spatial orbitals, so the MPS in example 1 has only 10 sites.</li>
+<li><b>cc-pVDZ:</b> Dunning's correlation-consistent "double zeta plus polarization" basis. N₂ has 28 orbitals; example 5 picks 16 of them as the active space.</li>
+<li>Larger bases approach the complete-basis limit, but larger \(K\) makes both FCI and DMRG more expensive.</li>
+</ul>
+<p class="sub">In block2: PySCF handles the basis; block2 only sees the integrals and \(K\) (<code>n_sites</code>).</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="bg2">
+<div class="wrap cols">
+<div>
+<h3>2 · Hartree-Fock: mean field and the Slater determinant</h3>
+<p>Hartree-Fock (HF) assumes the wavefunction is a single Slater determinant: each electron occupies one spin orbital, and the determinant enforces antisymmetry (the Pauli principle). Each electron feels only the average field of the others; iterating to self-consistency gives molecular orbitals and orbital energies.</p>
+<p>HF usually recovers about 99% of the total energy, but chemistry cares about energy differences, and the remaining 1% is exactly the size of reaction and bond energies.</p>
+<h3>The four kinds of HF map onto block2's four modes</h3>
+<div class="tw"><table class="stack">
+<thead><tr><th>Reference</th><th>Constraint</th><th>block2 mode</th></tr></thead>
+<tbody>
+<tr><td>RHF</td><td>α and β electrons share one set of spatial orbitals</td><td><code>SU2</code> (also SZ, SGF)</td></tr>
+<tr><td>UHF</td><td>separate spatial orbitals for α and β</td><td><code>SZ</code></td></tr>
+<tr><td>GHF</td><td>each orbital may mix α and β</td><td><code>SGF</code> or <code>SGB</code></td></tr>
+<tr><td>Dirac-HF</td><td>four-component relativistic, complex orbitals</td><td><code>SGFCPX</code></td></tr>
+</tbody></table></div>
+<p class="sub">Rule of thumb: the more symmetry the reference orbitals break, the less symmetry DMRG can exploit, and the slower it runs.</p>
+</div>
+<div>
+<h3 id="bg3">3 · Second quantization: the language of DMRG</h3>
+<p>Instead of a function of \(N\) electron coordinates, we only record whether each orbital holds an electron. The creation operator \(a_p^\dagger\) puts an electron in orbital \(p\), the annihilation operator \(a_p\) removes one, and they obey anticommutation relations:</p>
+<p>$$\{a_p,a_q^\dagger\}=\delta_{pq},\qquad \{a_p,a_q\}=\{a_p^\dagger,a_q^\dagger\}=0$$</p>
+<p>The electronic Hamiltonian then depends on just two sets of numbers:</p>
+<p>$$\hat H=E_{\text{core}}+\sum_{pq}h_{pq}\,a_p^\dagger a_q+\tfrac12\sum_{pqrs}(pq|rs)\,a_p^\dagger a_r^\dagger a_s a_q$$</p>
+<ul>
+<li>\(h_{pq}\): one-electron integrals (kinetic energy plus nuclear attraction), the <code>h1e</code> in code.</li>
+<li>\((pq|rs)\): two-electron integrals in chemists' notation, the <code>g2e</code>. For real orbitals they have 8-fold permutational symmetry, hence the compressed storage <code>g2e_symm=8</code>.</li>
+<li>\(E_{\text{core}}\): nuclear repulsion plus the energy of frozen core orbitals, the <code>ecore</code>.</li>
+<li>FCIDUMP is the common text format holding these three; almost every quantum chemistry program can write it, and it is the <code>orbitals</code> file that <code>block2main</code> reads.</li>
+</ul>
+<p>A DMRG "site" is a spatial orbital with 4 local states: empty, α, β, doubly occupied. In code, <code>cd</code>/<code>CD</code> are \(a^\dagger a\) for α/β.</p>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="bg4">
+<div class="wrap cols">
+<div>
+<h3>4 · Electron correlation: static and dynamic</h3>
+<p>The correlation energy is \(E_{\text{corr}}=E_{\text{exact}}-E_{\text{HF}}\). It comes from the way electrons avoid each other, which the HF mean field ignores. There are two kinds:</p>
+<ul>
+<li><b>Dynamic correlation:</b> electrons dodge each other at short range. It needs very many excited configurations with small coefficients and is handled with large bases plus perturbation theory or coupled cluster (CCSD(T)).</li>
+<li><b>Static (strong) correlation:</b> a few configurations are close in energy and all carry large weight, so a single determinant is qualitatively wrong. It appears in bond breaking, transition metals, diradicals and excited states. DMRG mainly targets this kind.</li>
+</ul>
+<p>The diagnostic is the <b>natural occupation numbers</b>: diagonalize the one-particle reduced density matrix (1PDM); the eigenvalues lie between 0 and 2. All near 2 or 0 means single-reference; values near 1 signal strong correlation.</p>
+<p class="sub">In block2: call <code>driver.get_1pdm(ket)</code>, then diagonalize with <code>np.linalg.eigvalsh</code>.</p>
+</div>
+<div>
+<h3>The two kinds of correlation in my N₂ data</h3>
+<div class="bars" id="corr"></div>
+<p>Stretched to 2.2 Å, the HF error grows from 158 to 693 mEh, 4.4 times the equilibrium value. The extra part is static correlation: as the triple bond breaks, bonding and antibonding orbitals become nearly degenerate and a single determinant cannot describe them.</p>
+<p>At equilibrium the key natural occupations are 1.93, 1.93, 0.08, 0.08 (only the 4 that matter listed); stretched they become 1.41, 1.10, 1.10, 0.90, 0.90, 0.60. That is what "multireference" means at the top of this page.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="bg5">
+<div class="wrap cols">
+<div>
+<h3>5 · Configuration interaction and active spaces</h3>
+<p>Configuration interaction (CI) writes the wavefunction as a linear combination of determinants \(|\Psi\rangle=\sum_I c_I|D_I\rangle\), truncated by excitation level: CIS, CISD, and so on. Including every determinant gives FCI, which is exact within the basis.</p>
+<p>The number of FCI determinants grows exponentially with the number of orbitals:</p>
+<div class="bars" id="dets"></div>
+<p class="sub">Bars on a log scale; on the right, the memory for one double-precision CI vector. PySCF's FCI practically tops out around (18e,18o).</p>
+</div>
+<div>
+<h3>CASCI and CASSCF: FCI only in the "key" orbitals</h3>
+<p>Split the orbitals into three groups: <b>core</b> (always doubly occupied), <b>active</b> (FCI is done here) and <b>virtual</b> (always empty), written CAS(\(n\)e, \(m\)o).</p>
+<ul>
+<li><b>CASCI:</b> orbitals fixed (usually HF orbitals), solve only within the active space. Example 5 is CASCI(10e,16o).</li>
+<li><b>CASSCF:</b> alternately optimize the CI coefficients and the orbitals. The orbital gradient needs the active-space 1PDM and 2PDM, which is why example 7 has to implement <code>make_rdm12</code>.</li>
+<li><b>DMRG-CASSCF:</b> DMRG replaces FCI inside the active space, pushing it from about 18 orbitals to 50–100.</li>
+</ul>
+<p>Choosing an active space is a craft. Common rules: include the bonding/antibonding pairs of bonds that break, transition-metal d orbitals (sometimes a "second d shell"), and ligand donor orbitals. PySCF's AVAS method picks them automatically from atomic orbital labels.</p>
+<p class="sub">In block2: the two parameters of <code>get_rhf_integrals(mf, ncore=, ncas=)</code> split the orbitals into these three groups.</p>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="bg6">
+<div class="wrap cols">
+<div>
+<h3>6 · Multireference perturbation theory: adding back dynamic correlation</h3>
+<p>The active space captures only static correlation. The many weak excitations outside it (dynamic correlation) are added with second-order perturbation theory:</p>
+<ul>
+<li><b>CASPT2:</b> uses a generalized Fock operator as the zeroth-order Hamiltonian; often needs IPEA and imaginary shifts to avoid "intruder states".</li>
+<li><b>NEVPT2:</b> uses the Dyall Hamiltonian as zeroth order, so it has no intruder-state problem and is size-consistent. It comes in strongly contracted (sc) and partially contracted (pc) variants.</li>
+<li><b>MRCI, MR-AQCC, ACPF:</b> variational methods, more accurate and more expensive; the last two fix MRCI's size-consistency problem.</li>
+</ul>
+<p>Their shared difficulty is that they need the active-space 3PDM or even 4PDM, whose storage grows as \(m^6\) and \(m^8\) in the number of active orbitals. block2's large-site methods and MPS-compressed NEVPT2 exist to get around this bottleneck<sup><a href="#s5">5</a></sup>.</p>
+</div>
+<div>
+<h3 id="bg7">7 · Spin, configuration state functions and point groups</h3>
+<p>The non-relativistic Hamiltonian commutes with total spin \(\hat S^2\) and \(\hat S_z\), so its eigenstates have a definite \(S\).</p>
+<ul>
+<li><b>A determinant</b> fixes only \(S_z\) and need not be an eigenstate of \(\hat S^2\). A calculation that conserves only \(S_z\) (SZ mode) can converge to the wrong spin state.</li>
+<li><b>A configuration state function (CSF)</b> is a fixed linear combination of determinants with definite \(S\). In a CSF or spin-adapted MPS, each tensor block carries one total-spin value and blocks are coupled with Clebsch-Gordan coefficients (or Wigner 6j/9j symbols). That is how SU2 mode works<sup><a href="#s9">9</a></sup>; the code is in <code>src/core/clebsch_gordan.hpp</code>. The gain is smaller matrices and pure spin states; the cost is a complicated implementation.</li>
+<li><b>Point groups:</b> a molecule's symmetry operations form a point group, and each orbital belongs to an irreducible representation (irrep, such as Ag or B1u). block2 uses only Abelian point groups (D2h and its subgroups) because their irreps are one-dimensional and multiply like simple quantum numbers. A linear molecule's D∞h is lowered to D2h, or the <code>LZ</code> mode restores the \(L_z\) quantum number.</li>
+</ul>
+<p class="sub">In block2: <code>orb_sym</code> lists each orbital's irrep; <code>irrep 1</code> on the command line targets an Ag state.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="bg8">
+<div class="wrap cols">
+<div>
+<h3>8 · SVD, Schmidt decomposition and entanglement entropy</h3>
+<p>Any matrix has a singular value decomposition \(C=U\Sigma V^\dagger\). Cut the system into a left block A and a right block B, arrange the wavefunction coefficients as a matrix \(C_{ab}\), and the SVD gives the Schmidt decomposition:</p>
+<p>$$|\Psi\rangle=\sum_{\alpha=1}^{r}\sigma_\alpha\,|\alpha\rangle_A|\alpha\rangle_B,\qquad \sum_\alpha\sigma_\alpha^2=1$$</p>
+<ul>
+<li>The eigenvalues of the left block's reduced density matrix \(\rho_A=\mathrm{Tr}_B|\Psi\rangle\langle\Psi|\) are exactly \(\sigma_\alpha^2\).</li>
+<li>Entanglement entropy \(S=-\sum_\alpha\sigma_\alpha^2\ln\sigma_\alpha^2\). Keeping only \(M\) terms gives \(S\le\ln M\).</li>
+<li><b>Truncation</b>: keep the \(M\) largest \(\sigma_\alpha\); the discarded \(\sum_{\alpha>M}\sigma_\alpha^2\) is the discarded weight. The Eckart-Young theorem guarantees this is the best low-rank approximation in the Frobenius norm.</li>
+</ul>
+<p>The "density matrix" in "density matrix renormalization group" is \(\rho_A\): White's original method diagonalized it and kept its \(M\) largest eigenstates. Modern codes do the SVD directly; the two are equivalent.</p>
+</div>
+<div>
+<h3 id="bg9">9 · The area law: why MPS works, and why chemistry is harder</h3>
+<p>The entanglement entropy of a random quantum state grows with subsystem volume, which an MPS cannot represent efficiently. Luckily, ground states of gapped systems with local interactions obey an <b>area law</b>: the entropy scales only with the size of the boundary. In a 1D chain the "boundary" is a point, so the entropy is bounded and a fixed \(M\) is enough. That is the theoretical reason DMRG is nearly exact for 1D lattice models.</p>
+<p>Molecules are not 1D chains: the Coulomb interaction is long-ranged and the orbitals are coupled like a fully connected graph. Forcing them onto a chain means every cut severs many interactions. So:</p>
+<ul>
+<li>the required \(M\) is much larger than for lattice models (hundreds to thousands);</li>
+<li><b>orbital ordering</b> "embeds" a graph onto a line so strongly coupled orbitals sit next to each other. The Fiedler method takes the eigenvector of the second-smallest eigenvalue of a graph Laplacian weighted by orbital interactions (such as absolute exchange integrals) and sorts by its components<sup><a href="#s10">10</a></sup>. In <a href="#conv">my test</a> this cut the error 70-fold;</li>
+<li>localized orbitals are usually less entangled than delocalized canonical HF orbitals, and so suit DMRG better.</li>
+</ul>
+<p class="sub">In block2: <code>get_orbital_entropies</code> (SZ mode) gives one-orbital entropies; two-orbital entropies combine into a mutual-information matrix that shows directly which orbitals are strongly correlated.</p>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="bg10">
+<div class="wrap cols">
+<div>
+<h3>10 · Tensor network notation and canonical forms</h3>
+<p>A tensor is drawn as a node and each index as a "leg"; a line between two nodes means summing over that index (contraction). A scalar has no legs, a vector one, a matrix two. The large figure at the top of this page is the tensor network of \(\langle\Psi|\hat H|\Psi\rangle\).</p>
+<ul>
+<li><b>Gauge freedom:</b> inserting \(XX^{-1}\) between two neighbouring tensors leaves the state unchanged, so the MPS representation is not unique.</li>
+<li><b>Left/right orthonormal:</b> using that freedom, tensors left of the centre can be made to satisfy \(\sum_{n}A^{n\dagger}A^{n}=I\), and similarly on the right.</li>
+<li><b>Mixed canonical form:</b> only one "centre" tensor is not orthonormal. The norm of the whole state then depends only on the centre, the effective eigenproblem is a standard rather than generalized one, and truncation is exactly optimal. A DMRG sweep moves this centre back and forth.</li>
+</ul>
+<p class="sub">block2's output line <code>Final canonical form = SRRRR…</code> shows exactly this: S is the centre, R right-orthonormal, L left-orthonormal.</p>
+</div>
+<div>
+<h3 id="bg11">11 · The Davidson algorithm: only matrix-vector products</h3>
+<p>The two-site effective Hamiltonian has dimension about \(16M^2\): \(1.6\times10^7\) at \(M=1000\), impossible to store explicitly. The Davidson method only needs \(\hat H_{\text{eff}}\,v\):</p>
+<ol class="steps">
+<li>Do Rayleigh-Ritz in a small subspace to get an approximate eigenpair \((\theta,u)\).</li>
+<li>Compute the residual \(r=\hat H u-\theta u\).</li>
+<li>Precondition with the diagonal: \(t=(\mathrm{diag}\,H-\theta)^{-1}r\), orthogonalize, and add it to the subspace.</li>
+<li>Repeat until \(\|r\|\) falls below a threshold, which is block2's <code>thrds</code>.</li>
+</ol>
+<p>The wavefunction from the previous step of the sweep is an excellent starting guess, so late in a sweep each site needs only a few iterations.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="bg12">
+<div class="wrap cols">
+<div>
+<h3>12 · Lattice models: DMRG's home ground</h3>
+<p>The <b>Hubbard model</b> is the minimal model of strongly correlated electrons:</p>
+<p>$$\hat H=-t\sum_{\langle ij\rangle\sigma}(a_{i\sigma}^\dagger a_{j\sigma}+\text{h.c.})+U\sum_i n_{i\uparrow}n_{i\downarrow}$$</p>
+<p>\(t\) lets electrons hop (kinetic energy, favouring delocalization); \(U\) penalizes double occupancy of a site (repulsion, favouring localization). The larger \(U/t\), the stronger the correlation. It is the starting point for Mott insulators and high-temperature superconductivity, and can be seen as a minimal chemistry Hamiltonian that keeps only on-site repulsion.</p>
+<p>At half filling with \(U\gg t\), charge freezes and only spin remains; second-order perturbation gives the <b>Heisenberg model</b> \(\hat H=J\sum_{\langle ij\rangle}\mathbf S_i\cdot\mathbf S_j\) with \(J=4t^2/U\). The 1D spin-1/2 chain has an exact Bethe-ansatz ground-state energy of \(1/4-\ln2\) per site (with \(J=1\)), the reference value for example 3.</p>
+</div>
+<div>
+<h3>The Jordan-Wigner transformation and where "renormalization group" comes from</h3>
+<p>Fermion operators anticommute, while spin operators on different sites commute. The Jordan-Wigner transformation restores the signs with a string of \(Z\) operators: \(a_j^\dagger=\big(\prod_{k&lt;j}Z_k\big)\sigma_j^+\). block2's <code>SGB</code> mode uses it to turn an electronic problem into a qubit problem, the same mapping common in quantum-computing chemistry.</p>
+<p>"Renormalization group" comes from Wilson's numerical renormalization group (NRG): add one site at a time and keep only the \(M\) lowest-energy states. It worked very well for the Kondo problem but failed for general lattice models. In 1992 White found that one should keep the states with the largest weight in the reduced density matrix, not the lowest energy, and DMRG was born<sup><a href="#s22">22</a></sup>. In the 2000s it was recognized as equivalent to variational optimization over MPS, which gave today's tensor-network view<sup><a href="#s23">23</a></sup>.</p>
+</div>
+</div>
+</section>
